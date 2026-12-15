@@ -40,6 +40,7 @@
  */
 
 import { kvGet, kvPut } from './kv';
+import { TIERS, apiTierSize, type TierAccess } from './tiers';
 import {
   MAX_NAME_LENGTH,
   MAX_SEARCHES,
@@ -58,21 +59,21 @@ export const DATASET_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,511}$/;
 export const ENGINE_ID = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 /**
- * Sizes a new engine can be created at, as the API spells them. Taken from
- * Search Splitter, which creates engines with these values. Nano and Micro are
- * `3xsmall` and `2xsmall` on the wire. 3XLarge and above are by request only,
- * so they are not offered.
+ * Sizes a new engine can be created at, as the API spells them: Cribl's
+ * ordinary ladder, Nano (`3xsmall`) to 22XLarge (`22xlarge`), from the shared
+ * size table. Only Nano to XXLarge are self-service; larger ones carry their
+ * `access` so the page can say who can actually create them. XXLarge Plus is
+ * left out — it needs a feature flag and is a single-node special case.
  */
-export const CREATE_SIZES: { id: string; label: string }[] = [
-  { id: '3xsmall', label: 'Nano' },
-  { id: '2xsmall', label: 'Micro' },
-  { id: 'xsmall', label: 'XSmall' },
-  { id: 'small', label: 'Small' },
-  { id: 'medium', label: 'Medium' },
-  { id: 'large', label: 'Large' },
-  { id: 'xlarge', label: 'XLarge' },
-  { id: '2xlarge', label: 'XXLarge' },
-];
+export const CREATE_SIZES: { id: string; label: string; access: TierAccess }[] = TIERS.filter(
+  (tier) => tier.id !== '2xlarge-plus',
+).map((tier) => ({ id: apiTierSize(tier.id), label: tier.label, access: tier.access }));
+
+/** Sizes from 3XLarge up: no metrics Dataset, and the engine can't be resized back below 3XLarge. */
+export function isLargeCreateSize(id: string): boolean {
+  const index = CREATE_SIZES.findIndex((size) => size.id === id);
+  return index >= CREATE_SIZES.findIndex((size) => size.id === '3xlarge');
+}
 
 export const CHUNK_HOURS = [1, 2, 6, 12, 24] as const;
 export const DEFAULT_CHUNK_HOURS = 6;
@@ -326,10 +327,20 @@ export function describeActions(plan: CopyPlan): string[] {
   const chunks = Math.ceil((plan.latestSec - plan.earliestSec) / (plan.chunkHours * 3600));
   const actions: string[] = [];
   if (plan.create?.newEngineSize) {
-    const label = CREATE_SIZES.find((size) => size.id === plan.create?.newEngineSize)?.label ?? plan.create.newEngineSize;
+    const size = CREATE_SIZES.find((entry) => entry.id === plan.create?.newEngineSize);
+    const label = size?.label ?? plan.create.newEngineSize;
     actions.push(
       `Create Lakehouse engine ${plan.create.engineId} at ${label}. Engines are billed by size from the moment they are created, and this app never deletes one.`,
     );
+    if (size?.access === 'sales') {
+      actions.push(`${label} is enabled by Cribl on request. If it is not enabled for this org, Cribl rejects the engine and the copy stops before anything is written.`);
+    }
+    if (size?.access === 'operator') {
+      actions.push(`Only Cribl operators can create a ${label} engine. Without the cribl_operator role, Cribl rejects it and the copy stops before anything is written.`);
+    }
+    if (isLargeCreateSize(plan.create.newEngineSize)) {
+      actions.push(`An engine created at ${label} has no metrics Dataset and can never be resized below 3XLarge.`);
+    }
   }
   if (plan.create) {
     actions.push(

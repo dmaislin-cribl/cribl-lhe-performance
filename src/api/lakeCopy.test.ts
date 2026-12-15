@@ -5,6 +5,7 @@ import {
   destCountQuery,
   describeActions,
   executeCopy,
+  isLargeCreateSize,
   exportQuery,
   makeCopyJob,
   pairError,
@@ -105,11 +106,27 @@ describe('validation', () => {
     expect(validatePlan(tooMany, ctx)).toMatch(/chunks/);
   });
 
-  it('offers every size customers can create, Nano to 2XLarge, and nothing larger', () => {
-    expect(CREATE_SIZES.map((size) => size.id)).toEqual([
-      '3xsmall', '2xsmall', 'xsmall', 'small', 'medium', 'large', 'xlarge', '2xlarge',
-    ]);
-    expect(validatePlan(plan({ create: { engineId: 'e1', newEngineSize: '3xlarge', retentionDays: 30 } }), ctx)).toMatch(/size/);
+  it('offers every size Nano to 22XLarge by its API id, and says who can create each', () => {
+    const ids = CREATE_SIZES.map((size) => size.id);
+    expect(ids.slice(0, 2)).toEqual(['3xsmall', '2xsmall']);
+    expect(ids[ids.length - 1]).toBe('22xlarge');
+    expect(ids).toHaveLength(28);
+    expect(ids).not.toContain('2xlarge-plus');
+    expect(CREATE_SIZES.find((size) => size.id === '2xlarge')?.access).toBe('self');
+    expect(CREATE_SIZES.find((size) => size.id === '6xlarge')?.access).toBe('sales');
+    expect(CREATE_SIZES.find((size) => size.id === '22xlarge')?.access).toBe('operator');
+    expect(validatePlan(plan({ create: { engineId: 'e1', newEngineSize: '22xlarge', retentionDays: 30 } }), ctx)).toBeUndefined();
+    expect(validatePlan(plan({ create: { engineId: 'e1', newEngineSize: '23xlarge', retentionDays: 30 } }), ctx)).toMatch(/size/);
+  });
+
+  it('warns before creating a size that is not self-service, or one that can never shrink', () => {
+    expect(isLargeCreateSize('2xlarge')).toBe(false);
+    expect(isLargeCreateSize('3xlarge')).toBe(true);
+    const sales = describeActions(plan({ create: { engineId: 'e1', newEngineSize: '4xlarge', retentionDays: 30 } })).join(' ');
+    expect(sales).toMatch(/on request/);
+    expect(sales).toMatch(/below 3XLarge/);
+    const operator = describeActions(plan({ create: { engineId: 'e1', newEngineSize: '10xlarge', retentionDays: 30 } })).join(' ');
+    expect(operator).toMatch(/cribl_operator/);
   });
 });
 
