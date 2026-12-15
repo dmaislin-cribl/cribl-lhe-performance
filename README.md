@@ -119,6 +119,8 @@ Nothing is required before first use. Everything below has a working default and
 3. In **Analysis**, pick either search, keep **Include counterpart** on, and set **Compare against** to Federated.
 
 ### Comparing Cribl Lake with Lakehouse on the same data
+No saved searches yet, and the data is already on both sides? On **Lake vs Lakehouse**, choose **Choose two searches…**, then under **Or start from two datasets** pick the federated dataset and the Lakehouse dataset, type the query to time (no dataset term and no time range), and press **Save as a pair and use it**. Otherwise, copy the data first:
+
 1. Open **Copy Lake to Lakehouse**. Pick the Lake dataset, add any filters to the search, and choose the range (UTC) and chunk size. Make the range cover every time window you will test, because the copy doesn't receive data that arrives in Lake later.
 2. Choose the destination: an existing Lakehouse dataset, or a new one on an existing or new engine.
 3. Press **Copy…**, read the list of what will be created and run, and press **Start copy**. Stay on the page while it runs. Leaving stops the copy, and **Resume** carries on later.
@@ -126,6 +128,8 @@ Nothing is required before first use. Everything below has a working default and
 5. Press **Compare Lake vs Lakehouse** on the same card. The **Lake vs Lakehouse** page opens with the pair, the engine the dataset is on and the copied range already chosen.
 6. Set the timed runs per side (10 by default), press **Run**, and confirm. Each repetition runs both searches, alternating which goes first.
 7. Read the results card: speedup, how much faster or slower in seconds, the p-value and effect size, whether both sides returned the same events, and the Lake side's billable CPU. **Copy as Markdown** or **Copy as CSV** to share it.
+
+No copy, or no saved searches yet? On **Lake vs Lakehouse**, choose **Choose two searches…**. Under **Or start from two datasets**, pick a federated dataset and a Lakehouse dataset, type the query to time (without the dataset term or a time range), and press **Save as a pair and use it**. The two searches are saved in **Test searches**, paired. If a copy between those two datasets exists, its range is offered as a window.
 
 The runs also land in **Sessions**, **Compare tiers** and **Analysis**. To compare engine sizes, resize the engine on the workbench (Nano to XXLarge), or have Cribl support set a larger size, and run the comparison again.
 

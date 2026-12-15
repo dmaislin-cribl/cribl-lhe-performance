@@ -22,6 +22,11 @@ import {
 } from '../api/appSettings';
 import { copyToClipboard } from '../api/exportResults';
 import {
+  copyBetween,
+  datasetPairError,
+  datasetsBySide,
+  pairFromDatasets,
+  searchesForSide,
   COPIED_WINDOW_ID,
   DEFAULT_REPETITIONS,
   MAX_REPETITIONS,
@@ -45,7 +50,7 @@ import { listEngines } from '../api/lakehouseAdmin';
 import { MIN_COMPARE_SAMPLES } from '../api/perfStats';
 import { runTimedQuery } from '../api/perfRun';
 import { recordTimedRun } from '../api/recordRun';
-import { isRunnable, loadLibrary, type SavedSearch, type SearchLibrary } from '../api/searches';
+import { deriveDataset, isRunnable, loadLibrary, saveLibrary, SEARCH_PLACEHOLDER, type SavedSearch, type SearchLibrary } from '../api/searches';
 import {
   endSession,
   makeSession,
@@ -95,6 +100,11 @@ export default function HeadToHeadPage() {
   });
   const [manualLake, setManualLake] = useState('');
   const [manualLakehouse, setManualLakehouse] = useState('');
+  // Start from two datasets: the operator picks one per side and types the query (never prefilled).
+  const [pairLakeDs, setPairLakeDs] = useState('');
+  const [pairLakehouseDs, setPairLakehouseDs] = useState('');
+  const [pairQuery, setPairQuery] = useState('');
+  const [pairSaving, setPairSaving] = useState(false);
   const [engineId, setEngineId] = useState('');
   const [windowIds, setWindowIds] = useState<string[]>([]);
   const [useCopied, setUseCopied] = useState(true);
@@ -139,6 +149,30 @@ export default function HeadToHeadPage() {
   const pairs = useMemo(() => (library ? findPairs(library, catalog) : []), [library, catalog]);
   const runnable = useMemo(() => (library ? library.searches.filter(isRunnable) : []), [library]);
   const byId = useMemo(() => new Map(runnable.map((search) => [search.id, search])), [runnable]);
+  const lakeChoices = useMemo(() => searchesForSide(runnable, catalog, 'lake'), [runnable, catalog]);
+  const lakehouseChoices = useMemo(() => searchesForSide(runnable, catalog, 'lakehouse'), [runnable, catalog]);
+  const sides = useMemo(() => datasetsBySide(catalog), [catalog]);
+  const pairProblem = library
+    ? datasetPairError(library, { lakeDataset: pairLakeDs, lakehouseDataset: pairLakehouseDs, query: pairQuery })
+    : 'The search library is still loading.';
+
+  async function savePairFromDatasets() {
+    if (!library || pairProblem) return;
+    const made = pairFromDatasets(library, { lakeDataset: pairLakeDs, lakehouseDataset: pairLakehouseDs, query: pairQuery }, Date.now());
+    if (!made.ids) return;
+    setPairSaving(true);
+    try {
+      await saveLibrary(made.library);
+      setLibrary(made.library);
+      setPick(pairKey(made.ids[0], made.ids[1]));
+      setPairQuery('');
+      setNotice(`Saved the pair ${pairLakeDs} ↔ ${pairLakehouseDs} to Test searches and chose it.`);
+    } catch (cause) {
+      setError(`Could not save the pair: ${cause instanceof Error ? cause.message : String(cause)}`);
+    } finally {
+      setPairSaving(false);
+    }
+  }
 
   // Default to the first pair once the library is in; a pair from the URL wins.
   const activePick = pick || (pairs[0] ? pairKey(pairs[0].lake.id, pairs[0].lakehouse.id) : MANUAL);
@@ -154,12 +188,14 @@ export default function HeadToHeadPage() {
 
   // The copy that made this pair, if any: its range is the one window where both
   // sides are known to hold the same events.
+  // A pair saved from two datasets has no copy of its own, so fall back to the
+  // latest finished copy between the same two datasets.
   const copy = useMemo(
     () =>
       copies.find(
         (job) => job.pairedSearchIds?.[0] === lakeId && job.pairedSearchIds?.[1] === lakehouseId,
-      ) ?? null,
-    [copies, lakeId, lakehouseId],
+      ) ?? (lake && lakehouse ? copyBetween(copies, deriveDataset(lake.text), deriveDataset(lakehouse.text)) : null),
+    [copies, lakeId, lakehouseId, lake, lakehouse],
   );
 
   const configWindows = config.windows;
@@ -369,8 +405,8 @@ export default function HeadToHeadPage() {
             <div>
               <label htmlFor="lakeSearch">Lake (federated) search</label>
               <select id="lakeSearch" value={manualLake} disabled={running} onChange={(event) => setManualLake(event.target.value)}>
-                <option value="">Choose…</option>
-                {runnable.map((search) => (
+                <option value="">{lakeChoices.length ? 'Choose…' : 'No Lake searches saved yet'}</option>
+                {lakeChoices.map((search) => (
                   <option key={search.id} value={search.id}>
                     {search.name}
                   </option>
@@ -385,13 +421,67 @@ export default function HeadToHeadPage() {
                 disabled={running}
                 onChange={(event) => setManualLakehouse(event.target.value)}
               >
-                <option value="">Choose…</option>
-                {runnable.map((search) => (
+                <option value="">{lakehouseChoices.length ? 'Choose…' : 'No Lakehouse searches saved yet'}</option>
+                {lakehouseChoices.map((search) => (
                   <option key={search.id} value={search.id}>
                     {search.name}
                   </option>
                 ))}
               </select>
+            </div>
+          </div>
+        )}
+        {activePick === MANUAL && (
+          <div className={s.fromDatasets}>
+            <h3>Or start from two datasets</h3>
+            <small>
+              Pick the dataset on each side and type the query to time. The app saves it as two paired searches in{' '}
+              <Link to="/searches">Test searches</Link> and chooses them here.
+            </small>
+            <div className={s.row}>
+              <div>
+                <label htmlFor="pairLakeDs">Lake (federated) dataset</label>
+                <select id="pairLakeDs" value={pairLakeDs} disabled={running || pairSaving} onChange={(event) => setPairLakeDs(event.target.value)}>
+                  <option value="">{!catalog ? 'Loading datasets…' : sides.lake.length ? 'Choose…' : 'No federated datasets found'}</option>
+                  {sides.lake.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="pairLakehouseDs">Lakehouse dataset</label>
+                <select
+                  id="pairLakehouseDs"
+                  value={pairLakehouseDs}
+                  disabled={running || pairSaving}
+                  onChange={(event) => setPairLakehouseDs(event.target.value)}
+                >
+                  <option value="">{!catalog ? 'Loading datasets…' : sides.lakehouse.length ? 'Choose…' : 'No Lakehouse datasets found'}</option>
+                  {sides.lakehouse.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                      {catalog?.get(id)?.engine ? ` · ${catalog.get(id)!.engine}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <label htmlFor="pairQuery">Query after the dataset (no time range: the windows below set it)</label>
+            <textarea
+              id="pairQuery"
+              rows={3}
+              value={pairQuery}
+              disabled={running || pairSaving}
+              placeholder={SEARCH_PLACEHOLDER.split('\n').slice(1).join('\n')}
+              onChange={(event) => setPairQuery(event.target.value)}
+            />
+            {pairProblem && (pairLakeDs || pairLakehouseDs || pairQuery) && <p className={s.problem}>{pairProblem}</p>}
+            <div className={s.actions}>
+              <button type="button" className={s.primary} disabled={Boolean(pairProblem) || running || pairSaving} onClick={() => void savePairFromDatasets()}>
+                {pairSaving ? 'Saving…' : 'Save as a pair and use it'}
+              </button>
             </div>
           </div>
         )}

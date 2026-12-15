@@ -17,6 +17,9 @@
 .card textarea { font-family: var(--cds-font-mono); font-size: 12px; line-height: 1.55; resize: vertical; }
 .page small { display: block; color: var(--cds-color-fg-muted); font-size: 12px; }
 
+.fromDatasets { border-top: 1px solid var(--cds-color-border); margin-top: 16px; padding-top: 12px; }
+.fromDatasets h3 { font-size: 14px; margin: 0 0 4px; }
+
 .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .choice { display: flex; gap: 20px; flex-wrap: wrap; margin: 4px 0 6px; }
 .choice label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 400; color: var(--cds-color-fg); }

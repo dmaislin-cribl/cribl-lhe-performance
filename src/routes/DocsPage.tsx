@@ -503,9 +503,13 @@ export default function DocsPage() {
         <ol>
           <li>
             <b>Pick the searches.</b> Paired searches are listed when one reads federated data and
-            the other a Lakehouse dataset — the pair a copy creates is one. Or choose any two.
-            Each copy card on <Link to="/copy">Copy Lake to Lakehouse</Link> links here with its
-            pair already picked.
+            the other a Lakehouse dataset — the pair a copy creates is one. Or choose any two: each
+            side lists only the saved searches whose dataset runs there. Each copy card on{' '}
+            <Link to="/copy">Copy Lake to Lakehouse</Link> links here with its pair already picked.
+            No saved searches yet? Under <i>Or start from two datasets</i>, pick a federated dataset
+            and a Lakehouse dataset, type the query to time (without the dataset or a time range),
+            and press <i>Save as a pair and use it</i>: the app saves the two searches in Test
+            searches, paired, and chooses them.
           </li>
           <li>
             <b>Pick the engine.</b> It defaults to the engine the Lakehouse dataset is stored on,

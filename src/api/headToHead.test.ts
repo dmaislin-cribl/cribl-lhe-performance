@@ -3,6 +3,12 @@ import type { RunRecord } from './appSettings';
 import { buildCatalog } from './federated';
 import {
   COPIED_WINDOW_ID,
+  copyBetween,
+  datasetPairError,
+  datasetsBySide,
+  pairFromDatasets,
+  searchOnDataset,
+  searchesForSide,
   findPairs,
   formatRatio,
   headToHeadSessions,
@@ -209,5 +215,62 @@ describe('helpers', () => {
       { notes: `${SESSION_NOTE}: b`, startedAt: '2026-02-01' },
     ];
     expect(headToHeadSessions(sessions).map((session) => session.notes)).toEqual([`${SESSION_NOTE}: b`, `${SESSION_NOTE}: a`]);
+  });
+});
+
+describe('starting from two datasets', () => {
+  const EMPTY: SearchLibrary = { searches: [], selectedIds: [] };
+  const input = { lakeDataset: 'lake_logs', lakehouseDataset: 'lhe_logs', query: '| summarize n=count()' };
+
+  it('splits the catalog into the two sides', () => {
+    expect(datasetsBySide(CATALOG)).toEqual({ lake: ['lake_logs'], lakehouse: ['lhe_logs', 'lhe_other'] });
+    expect(datasetsBySide(null)).toEqual({ lake: [], lakehouse: [] });
+  });
+
+  it('offers each side only the searches that run there', () => {
+    const unknown = search('u', 'dataset="nowhere" | limit 1');
+    expect(searchesForSide([LAKE, LHE, unknown], CATALOG, 'lake').map((entry) => entry.id)).toEqual(['lake', 'u']);
+    expect(searchesForSide([LAKE, LHE, unknown], CATALOG, 'lakehouse').map((entry) => entry.id)).toEqual(['lhe', 'u']);
+  });
+
+  it('puts the same query on both datasets', () => {
+    expect(searchOnDataset('lake_logs', '| summarize n=count()')).toBe('dataset="lake_logs"\n| summarize n=count()');
+    expect(searchOnDataset('lake_logs', 'summarize n=count()')).toBe('dataset="lake_logs"\n| summarize n=count()');
+  });
+
+  it('says what is missing before it saves anything', () => {
+    expect(datasetPairError(EMPTY, { ...input, lakeDataset: '' })).toMatch(/Lake/);
+    expect(datasetPairError(EMPTY, { ...input, lakehouseDataset: '' })).toMatch(/Lakehouse/);
+    expect(datasetPairError(EMPTY, { ...input, query: ' | ' })).toMatch(/query/);
+    expect(datasetPairError(EMPTY, { ...input, query: 'dataset="x" | limit 1' })).toMatch(/dataset/);
+    expect(datasetPairError(EMPTY, input)).toBeUndefined();
+  });
+
+  it('saves two paired searches that the pair finder then offers', () => {
+    const made = pairFromDatasets(EMPTY, input, 1_700_000_000_000);
+    expect(made.ids).not.toBeNull();
+    expect(made.library.searches).toHaveLength(2);
+    const pairs = findPairs(made.library, CATALOG);
+    expect(pairs).toHaveLength(1);
+    expect([pairs[0].lake.id, pairs[0].lakehouse.id]).toEqual(made.ids);
+    expect(pairs[0].lake.name).toBe('Lake · lake_logs');
+  });
+
+  it('leaves the library alone when the input is incomplete', () => {
+    const made = pairFromDatasets(EMPTY, { ...input, query: '' }, 0);
+    expect(made.ids).toBeNull();
+    expect(made.library).toBe(EMPTY);
+  });
+
+  it('finds the latest finished copy between two datasets', () => {
+    const copy = (status: string, updatedAt: number, dest = 'lhe_logs') => ({
+      status,
+      updatedAt,
+      plan: { sourceQuery: 'dataset="lake_logs" | where x', destDataset: dest },
+    });
+    const copies = [copy('completed', 1), copy('mismatch', 3), copy('failed', 9), copy('completed', 5, 'lhe_other')];
+    expect(copyBetween(copies, 'lake_logs', 'lhe_logs')?.updatedAt).toBe(3);
+    expect(copyBetween(copies, 'lake_logs', 'nope')).toBeNull();
+    expect(copyBetween(copies, '', 'lhe_logs')).toBeNull();
   });
 });

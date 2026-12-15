@@ -18,9 +18,9 @@
  */
 
 import type { RunRecord } from './appSettings';
-import { classifySearch, type DatasetCatalog } from './federated';
+import { classifyDataset, classifySearch, type DatasetCatalog } from './federated';
 import { cliffsDelta, hodgesLehmann, interpretDelta, mannWhitney, MIN_COMPARE_SAMPLES, type EffectSize } from './perfStats';
-import { deriveDataset, isRunnable, type SavedSearch, type SearchLibrary } from './searches';
+import { deriveDataset, isRunnable, makeSearch, MAX_NAME_LENGTH, MAX_SEARCHES, setCounterpart, uniqueName, type SavedSearch, type SearchLibrary } from './searches';
 import { countsAgree, quantile, summarizeSamples } from './stats';
 import { isFederated } from './tiers';
 import { toCsv, toMarkdown } from './exportResults';
@@ -327,4 +327,107 @@ export function resultsToCsv(results: WindowResult[]): string {
 export function resultsToMarkdown(results: WindowResult[], meta: Record<string, string> = {}): string {
   const lines = Object.entries(meta).map(([key, value]) => `- **${key}:** ${value}`);
   return [...lines, ...(lines.length ? [''] : []), toMarkdown(HEADER, rows(results))].join('\n');
+}
+
+// ---------------------------------------------------------------- a pair from two datasets
+
+/**
+ * The catalog's datasets split by where they run: Lakehouse (`cribl_search` or the
+ * lakehouse provider) and everything else (federated: Cribl Lake, S3 …). Groups of
+ * datasets (`cribl_meta`) and `$`-internal ones are left out, since a pair needs one
+ * dataset per side. Sorted by id.
+ */
+export function datasetsBySide(catalog: DatasetCatalog | null): { lake: string[]; lakehouse: string[] } {
+  const lake: string[] = [];
+  const lakehouse: string[] = [];
+  for (const def of catalog?.values() ?? []) {
+    if (def.id.startsWith('$') || def.type === 'cribl_meta') continue;
+    (classifyDataset(catalog!, def.id) === 'lakehouse' ? lakehouse : lake).push(def.id);
+  }
+  const byId = (a: string, b: string) => a.localeCompare(b);
+  return { lake: lake.sort(byId), lakehouse: lakehouse.sort(byId) };
+}
+
+/** The searches a side may use: those whose dataset runs there, plus any the catalog can't place. */
+export function searchesForSide<T extends Pick<SavedSearch, 'text'>>(
+  searches: T[],
+  catalog: DatasetCatalog | null,
+  side: 'lake' | 'lakehouse',
+): T[] {
+  return searches.filter((search) => {
+    const placement = classifySearch(search.text, catalog);
+    if (placement === 'unknown' || placement === 'mixed') return true;
+    return side === 'lakehouse' ? placement === 'lakehouse' : placement === 'federated';
+  });
+}
+
+export interface DatasetPairInput {
+  lakeDataset: string;
+  lakehouseDataset: string;
+  /** What runs after the dataset term, typed by the operator (never prefilled). */
+  query: string;
+}
+
+/** The full search for one side: the dataset term, then the operator's query. */
+export function searchOnDataset(dataset: string, query: string): string {
+  const rest = query.trim().replace(/^\|\s*/, '');
+  return `dataset="${dataset}"\n| ${rest}`;
+}
+
+/** Why two datasets and a query can't become a pair, or undefined when they can. */
+export function datasetPairError(library: SearchLibrary, input: DatasetPairInput): string | undefined {
+  if (!input.lakeDataset) return 'Choose the Lake (federated) dataset.';
+  if (!input.lakehouseDataset) return 'Choose the Lakehouse dataset.';
+  const rest = input.query.trim().replace(/^\|\s*/, '');
+  if (!rest) return 'Type the query that runs after the dataset, for example: summarize events = count()';
+  if (/\bdataset\s*=/i.test(rest)) return 'Leave the dataset out of the query: it is added for each side.';
+  if (library.searches.length + 2 > MAX_SEARCHES) return `The search library is full (${MAX_SEARCHES}).`;
+  return undefined;
+}
+
+/**
+ * Two saved searches, the same query on each dataset, paired so this page, Analysis
+ * and Compare read them as one test case. The library is not changed when the input
+ * can't make a pair.
+ */
+export function pairFromDatasets(
+  library: SearchLibrary,
+  input: DatasetPairInput,
+  nowMs: number,
+): { library: SearchLibrary; ids: [string, string] | null } {
+  if (datasetPairError(library, input)) return { library, ids: null };
+  const notes = `Paired on Lake vs Lakehouse: the same query on ${input.lakeDataset} and ${input.lakehouseDataset}.`;
+  const lake = makeSearch(
+    { name: uniqueName(library, `Lake · ${input.lakeDataset}`.slice(0, MAX_NAME_LENGTH)), text: searchOnDataset(input.lakeDataset, input.query), notes },
+    nowMs,
+  );
+  const withLake = { ...library, searches: [...library.searches, lake] };
+  const lakehouse = makeSearch(
+    { name: uniqueName(withLake, `Lakehouse · ${input.lakehouseDataset}`.slice(0, MAX_NAME_LENGTH)), text: searchOnDataset(input.lakehouseDataset, input.query), notes },
+    nowMs + 1,
+  );
+  const both = { ...withLake, searches: [...withLake.searches, lakehouse] };
+  return { library: setCounterpart(both, lake.id, lakehouse.id), ids: [lake.id, lakehouse.id] };
+}
+
+/**
+ * The most recent finished copy (checked, or with a count mismatch) from
+ * `lakeDataset` into `lakehouseDataset`, so its range can be offered as a window.
+ */
+export function copyBetween<C extends { plan: { sourceQuery: string; destDataset: string }; status: string; updatedAt: number }>(
+  copies: C[],
+  lakeDataset: string,
+  lakehouseDataset: string,
+): C | null {
+  if (!lakeDataset || !lakehouseDataset) return null;
+  return (
+    copies
+      .filter(
+        (copy) =>
+          (copy.status === 'completed' || copy.status === 'mismatch') &&
+          copy.plan.destDataset === lakehouseDataset &&
+          deriveDataset(copy.plan.sourceQuery) === lakeDataset,
+      )
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null
+  );
 }
