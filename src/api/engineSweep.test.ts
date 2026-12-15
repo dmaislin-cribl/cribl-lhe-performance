@@ -65,15 +65,15 @@ describe('planSweep', () => {
     expect(plan.totalRuns).toBe(2 * 2 * (51 + 6));
   });
 
-  it('names the sizes needing Cribl to enable them, and the unconfirmed identifiers', () => {
+  it('names the sizes that are not self-service, smallest first', () => {
     const plan = planSweep({
-      selected: ['medium', '3xlarge'],
+      selected: ['10xlarge', 'medium', '3xlarge'],
       currentTier: 'medium',
       ...shape,
     });
-    expect(plan.byRequest).toEqual(['3xlarge']);
-    // medium is observed from the API; 3xlarge is inferred from the docs.
-    expect(plan.unconfirmed).toEqual(['3xlarge']);
+    expect(plan.byRequest).toEqual(['3xlarge', '10xlarge']);
+    // Every id now comes from Cribl's own size list.
+    expect(plan.unconfirmed).toEqual([]);
   });
 
   it('is empty for an empty selection', () => {

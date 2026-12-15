@@ -251,7 +251,8 @@ export default function DocsPage() {
           A sweep measures the same matrix on several engine sizes in one unattended run, resizing
           between them. It always runs <b>smallest to largest</b>: not the cheapest order in
           resizes, but it establishes the cheap end first, discovers a broken query on Nano rather
-          than eight resizes into 14 TB/day, and reads the same way every time.
+          than many resizes into the largest size, and reads the same way every time. The table
+          lists every size Cribl defines and who can set it.
         </p>
         <table className={s.table}>
           <thead>
@@ -266,7 +267,13 @@ export default function DocsPage() {
               <tr key={tier.id}>
                 <td>{tier.label}</td>
                 <td>{describeTier(tier.id)}</td>
-                <td>{tier.byRequest ? 'Enabled by Cribl on request' : 'Self-service resize'}</td>
+                <td>
+                  {tier.access === 'self'
+                    ? 'Self-service resize'
+                    : tier.access === 'sales'
+                      ? 'Enabled by Cribl on request'
+                      : 'Set by Cribl operators only'}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -410,8 +417,13 @@ export default function DocsPage() {
           </li>
           <li>
             <b>Where to copy it.</b> An existing Lakehouse dataset, or a new one. A new dataset goes
-            on an existing engine or on a new one, at any size customers can create:{' '}
-            {CREATE_SIZES.map((size) => size.label).join(', ')}.
+            on an existing engine or on a new one, at any size from{' '}
+            {CREATE_SIZES[0].label} to {CREATE_SIZES[CREATE_SIZES.length - 1].label}. Only{' '}
+            {CREATE_SIZES.filter((size) => size.access === 'self').map((size) => size.label).join(', ')}{' '}
+            are self-service. {CREATE_SIZES.filter((size) => size.access === 'sales').map((size) => size.label).join(', ')}{' '}
+            are enabled by Cribl on request, and larger sizes can only be created by Cribl operators.
+            An engine created at 3XLarge or larger has no metrics Dataset and can&rsquo;t be resized
+            below 3XLarge.
           </li>
           <li>
             <b>Confirm.</b> The dialog lists every billable step before anything happens: the
@@ -623,9 +635,10 @@ export default function DocsPage() {
 
           <dt>A resize was rejected.</dt>
           <dd>
-            Either the size needs enabling for your org by Cribl (the table above marks which), or
-            your workspace names that size differently from the identifier the app inferred. The
-            engine list shows the real value once the size appears there.
+            The size is not self-service: 3XLarge to 6XLarge need Cribl to enable them for your
+            org, and 7XLarge and up can only be set by Cribl operators (the table above marks
+            which). An engine created at 3XLarge or larger also can&rsquo;t be resized below
+            3XLarge.
           </dd>
 
           <dt>Copy to clipboard did nothing.</dt>

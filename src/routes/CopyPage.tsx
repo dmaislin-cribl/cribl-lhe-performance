@@ -25,6 +25,7 @@ import {
   describeActions,
   executeCopy,
   formatRange,
+  isLargeCreateSize,
   loadCopies,
   makeCopyJob,
   pairError,
@@ -398,7 +399,10 @@ export default function CopyPage() {
                     <label htmlFor="newSize">Size</label>
                     <select id="newSize" value={newEngineSize} onChange={(event) => setNewEngineSize(event.target.value)}>
                       {CREATE_SIZES.map((size) => (
-                        <option key={size.id} value={size.id}>{size.label}</option>
+                        <option key={size.id} value={size.id}>
+                          {size.label}
+                          {size.access === 'sales' ? ' · by request' : size.access === 'operator' ? ' · Cribl operators only' : ''}
+                        </option>
                       ))}
                     </select>
                   </div>
@@ -407,6 +411,15 @@ export default function CopyPage() {
                   A new engine is billed by size from the moment it is created, and can take several
                   minutes to be ready. This app never deletes engines; remove it in Cribl when you are done.
                 </small>
+                {CREATE_SIZES.find((size) => size.id === newEngineSize)?.access === 'sales' && (
+                  <p className={s.warning}>This size is enabled by Cribl on request. If your org doesn&rsquo;t have it, Cribl rejects the engine.</p>
+                )}
+                {CREATE_SIZES.find((size) => size.id === newEngineSize)?.access === 'operator' && (
+                  <p className={s.warning}>Only Cribl operators (the cribl_operator role) can create this size. Anyone else is rejected.</p>
+                )}
+                {isLargeCreateSize(newEngineSize) && (
+                  <p className={s.warning}>Engines created at 3XLarge or larger have no metrics Dataset and can&rsquo;t be resized below 3XLarge.</p>
+                )}
               </>
             )}
           </>
