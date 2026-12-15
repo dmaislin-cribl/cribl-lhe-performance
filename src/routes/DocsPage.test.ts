@@ -25,6 +25,12 @@ describe('DocsPage', () => {
     'DEFAULT_WINDOWS',
     'MAX_WINDOWS',
     'MAX_SPAN_COUNT',
+    'CREATE_SIZES',
+    'CHUNK_HOURS',
+    'MAX_CHUNKS',
+    'MAX_CONCURRENCY',
+    'ENGINE_READY_TIMEOUT_MS',
+    'SETTLE_DEADLINE_MS',
   ])('reads %s from the code that enforces it rather than restating it', (name) => {
     expect(source).toContain(name);
   });
