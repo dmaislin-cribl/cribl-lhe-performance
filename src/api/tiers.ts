@@ -19,7 +19,9 @@
  *   - **The API identifiers are only confirmed for the middle of the range.**
  *     Cribl's docs name the sizes but do not publish the literal `tierSize`
  *     strings. `medium`, `large`, `xlarge` and `2xlarge` are the values this app
- *     has actually seen from the engines endpoint. The rest are inferred, and
+ *     has actually seen from the engines endpoint, and Nano and Micro are
+ *     `3xsmall` and `2xsmall` (`apiId`), the values the Search Splitter app
+ *     creates engines with. The rest are inferred, and
  *     `aliases` carries the plausible alternate spellings so a live engine
  *     reporting `xxlarge` or `x-small` still labels correctly instead of showing
  *     up as an extra unknown size. `canonicalTier` does that folding.
@@ -46,6 +48,12 @@ export interface TierDef {
   /** Other spellings that mean this same size, folded in by `canonicalTier`. */
   aliases: string[];
   /**
+   * The value the engines API takes for this size, when it differs from `id`.
+   * `id` stays the key stored in the run log, so runs recorded before this was
+   * known keep joining to their size.
+   */
+  apiId?: string;
+  /**
    * Whether this app has observed this exact `id` coming back from the engines
    * endpoint. Unconfirmed ids are still offered — they are the documented sizes
    * — but the UI can warn that a resize may be rejected on the spelling alone.
@@ -54,8 +62,10 @@ export interface TierDef {
 }
 
 export const TIERS: TierDef[] = [
-  { id: 'nano', label: 'Nano', dailyGb: 75, byRequest: false, aliases: [], confirmed: false },
-  { id: 'micro', label: 'Micro', dailyGb: 150, byRequest: false, aliases: [], confirmed: false },
+  // The API spells Nano and Micro `3xsmall` and `2xsmall` — the values the
+  // Search Splitter app creates engines with.
+  { id: 'nano', label: 'Nano', dailyGb: 75, byRequest: false, aliases: ['3xsmall'], apiId: '3xsmall', confirmed: false },
+  { id: 'micro', label: 'Micro', dailyGb: 150, byRequest: false, aliases: ['2xsmall'], apiId: '2xsmall', confirmed: false },
   {
     id: 'xsmall',
     label: 'XSmall',
@@ -134,6 +144,11 @@ export function isFederated(target: string): boolean {
 
 /** Every target a run can be measured on: the LHE sizes, then federated. */
 export const MEASURE_TARGETS: string[] = [...ENGINE_TIERS, FEDERATED];
+
+/** The `tierSize` to send the engines API for a size. */
+export function apiTierSize(tier: string): string {
+  return tierDef(tier)?.apiId ?? tier;
+}
 
 export function tierDef(tier: string): TierDef | null {
   return BY_ID.get(tier.trim().toLowerCase()) ?? null;

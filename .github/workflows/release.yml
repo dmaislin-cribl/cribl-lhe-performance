@@ -14,6 +14,14 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      # The packaged repo Cribl's Import from Git reads. Refreshed by the last
+      # step, which needs the APP_REPO_TOKEN secret (fine-grained, Contents
+      # read/write on that repo only). Without it the step warns and skips.
+      APP_REPO: dmaislin-cribl/cribl-lhe-performance-app
+      # Exposed at job level so steps can be skipped when unset; secrets cannot
+      # be read in a step's `if:` directly.
+      HAS_VALIDATION_WORKSPACE: ${{ secrets.CRIBL_RELEASE_VALIDATION_BASE_URL != '' }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - name: Verify tag matches package version
@@ -47,6 +55,8 @@ jobs:
           # the release would attest an artifact a patch ahead of its own tag.
           app-version: ${{ github.ref_name }}
       - name: Upgrade validation workspace with exact candidate
+        # Skipped, with a warning below, when no validation workspace is configured.
+        if: env.HAS_VALIDATION_WORKSPACE == 'true'
         env:
           CRIBL_BASE_URL: ${{ secrets.CRIBL_RELEASE_VALIDATION_BASE_URL }}
           CRIBL_CLIENT_ID: ${{ secrets.CRIBL_RELEASE_VALIDATION_CLIENT_ID }}
@@ -55,6 +65,9 @@ jobs:
         # the version) before deploying, which here would replace the exact
         # artifact this job just built and is about to attest.
         run: npm run deploy:artifact -- --artifact build/*.tgz
+      - name: Note skipped workspace validation
+        if: env.HAS_VALIDATION_WORKSPACE != 'true'
+        run: echo "::warning::CRIBL_RELEASE_VALIDATION_* secrets are not set, so the package was not test-installed in a workspace before release."
       - name: Attest exact tested package
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
@@ -65,3 +78,24 @@ jobs:
           files: build/*
           generate_release_notes: true
           fail_on_unmatched_files: true
+      - name: Refresh cribl-lhe-performance-app
+        env:
+          APP_REPO_TOKEN: ${{ secrets.APP_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APP_REPO_TOKEN" ]; then
+            echo "::warning::APP_REPO_TOKEN is not set, so $APP_REPO was not refreshed. Do it by hand (README, Releasing)."
+            exit 0
+          fi
+          V="${GITHUB_REF_NAME#v}"
+          git clone --depth 1 "https://x-access-token:${APP_REPO_TOKEN}@github.com/${APP_REPO}.git" app
+          find app -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          tar -xzf "build/cribl-lhe-performance-$V.tgz" -C app
+          cp README.md app/README.md
+          cd app
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
+          git commit -m "Cribl Performance Testing $V"
+          git push origin HEAD:main

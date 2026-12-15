@@ -40,6 +40,7 @@ import {
 } from './api/searches';
 import {
   BASELINE_TIER,
+  apiTierSize,
   FEDERATED,
   canonicalTier,
   describeTier,
@@ -352,7 +353,7 @@ export default function App() {
         {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ id, engineType: 'local', tierSize }),
+          body: JSON.stringify({ id, engineType: 'local', tierSize: apiTierSize(tierSize) }),
         },
       );
       if (!response.ok) {
@@ -1887,7 +1888,7 @@ export default function App() {
             {tierDef(pendingResize) && !tierDef(pendingResize)?.confirmed && (
               <p>
                 Cribl documents this size but not the literal API value it is sent as, so this app
-                uses <code>{pendingResize}</code>. A wrong guess fails cleanly with a rejection.
+                uses <code>{apiTierSize(pendingResize)}</code>. A wrong guess fails cleanly with a rejection.
               </p>
             )}
             {tierIndex(pendingResize) < tierIndex(engine.tierSize) && (

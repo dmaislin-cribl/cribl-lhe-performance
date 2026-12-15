@@ -4,6 +4,9 @@ App id `cribl-lhe-performance` — kept on purpose; see "App id and
 version" in `AGENTS.md` before renaming it. Measures Cribl Search
 performance two ways: Lakehouse searches across engine sizes, and
 federated searches over remote data (S3, Azure Blob, GCS, Cribl Lake …).
+*Copy Lake to Lakehouse* (`src/api/lakeCopy.ts`, `/copy`) copies a
+search's results from Lake into a Lakehouse dataset — creating the
+engine and dataset if asked — so both sides hold the same events.
 
 A Cribl Search App (Vite + React + TypeScript) that runs inside
 Cribl Search as a sandboxed iframe. Ship target: Cribl Cloud.
@@ -133,7 +136,7 @@ Plain `npm run package` bumps the patch version, so after it
 builds before bumping, so the bundle would show the old version. Set the
 version first, then package at that same version.
 
-If any step fails, do not tag. Fix on `master` first.
+If any step fails, do not tag. Fix on `main` first.
 
 **Tagging steps**:
 
@@ -142,13 +145,23 @@ If any step fails, do not tag. Fix on `master` first.
 3. Commit as `chore: release X.Y.Z` with a body that lists the
    PRs / threads in the release.
 4. Annotated tag: `git tag -a vX.Y.Z -m "vX.Y.Z"`.
-5. `git push origin master vX.Y.Z`.
+5. `git push origin main vX.Y.Z`.
 6. Confirm the release workflow succeeded:
    `gh run list --workflow=Release --limit 1` and
    `gh release view vX.Y.Z`.
 
 The workflow verifies the `vX.Y.Z` tag matches `package.json`
 version on the first step — keep them in sync.
+
+**The app repo.** Cribl's *Import from Git* cannot install this
+source repo ("App is missing static/index.html"). It reads
+`dmaislin-cribl/cribl-lhe-performance-app`, which holds only the
+unpacked package plus this README. The release workflow's last step
+refreshes it, using the `APP_REPO_TOKEN` secret (fine-grained token,
+Contents read/write on that repo only); without the secret it warns
+and skips, and the README's *Releasing* section has the manual steps.
+The workspace-upgrade step is likewise skipped with a warning when the
+`CRIBL_RELEASE_VALIDATION_*` secrets are not set.
 
 ## Cribl KQL caveats
 
