@@ -68,3 +68,7 @@
 .modal p, .modal li { color: var(--cds-color-fg-muted); }
 .modal ul { margin: 8px 0 14px; padding-left: 18px; }
 .modalActions { display: flex; gap: 10px; justify-content: flex-end; }
+.actions .linkButton {
+  border: 1px solid var(--cds-color-primary); border-radius: 4px; padding: 7px 12px; font-weight: 600;
+  background: var(--cds-color-primary); color: #fff; text-decoration: none;
+}

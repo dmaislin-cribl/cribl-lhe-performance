@@ -239,6 +239,8 @@ export interface DatasetDef {
   datasets?: string[];
   /** Federated search engine version the dataset is set to (`v1` / `v2`), when declared. */
   searchVersion?: string;
+  /** Lakehouse engine a `lakehouse` dataset is stored on, when declared. */
+  engine?: string;
 }
 
 export type DatasetCatalog = Map<string, DatasetDef>;
@@ -256,6 +258,7 @@ export function buildCatalog(items: unknown): DatasetCatalog {
         ? entry.datasets.filter((member): member is string => typeof member === 'string')
         : undefined,
       searchVersion: typeof entry.searchVersion === 'string' ? entry.searchVersion : undefined,
+      engine: typeof entry.engine === 'string' && entry.engine ? entry.engine : undefined,
     });
   }
   return catalog;

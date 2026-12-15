@@ -7,6 +7,7 @@ import AnalysisPage from './routes/AnalysisPage';
 import ComparePage from './routes/ComparePage';
 import CopyPage from './routes/CopyPage';
 import DocsPage from './routes/DocsPage';
+import HeadToHeadPage from './routes/HeadToHeadPage';
 import SearchesPage from './routes/SearchesPage';
 import SessionsPage from './routes/SessionsPage';
 import SettingsPage from './routes/SettingsPage';
@@ -23,6 +24,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="compare" element={<ComparePage />} />
           <Route path="analysis" element={<AnalysisPage />} />
           <Route path="copy" element={<CopyPage />} />
+          <Route path="lake-vs-lakehouse" element={<HeadToHeadPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="docs" element={<DocsPage />} />
         </Route>

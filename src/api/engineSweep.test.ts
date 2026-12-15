@@ -97,6 +97,21 @@ describe('validateSweep', () => {
       expect(validateSweep({ selected, hasSearches: true })).toBeNull();
     }
   });
+
+  it('refuses a step that would resize to a support size or past the engine bounds', () => {
+    const plan = (selected: string[], currentTier: string) =>
+      planSweep({ selected, currentTier, searches: 1, runsPerWindow: [3] });
+    // Already on 3XLarge: measured in place, no resize, so allowed.
+    const inPlace = plan(['3xlarge'], '3xlarge');
+    expect(validateSweep({ selected: ['3xlarge'], hasSearches: true, steps: inPlace.steps })).toBeNull();
+    // Resizing to it is Cribl support's job.
+    const up = plan(['large', '3xlarge'], 'large');
+    expect(validateSweep({ selected: ['large', '3xlarge'], hasSearches: true, steps: up.steps })).toMatch(/Cribl support/);
+    const down = plan(['nano'], 'small');
+    expect(
+      validateSweep({ selected: ['nano'], hasSearches: true, steps: down.steps, bounds: { minimumTierSize: 'xsmall' } }),
+    ).toMatch(/below XSmall/);
+  });
 });
 
 describe('describeSweep', () => {

@@ -31,6 +31,9 @@ describe('DocsPage', () => {
     'MAX_CONCURRENCY',
     'ENGINE_READY_TIMEOUT_MS',
     'SETTLE_DEADLINE_MS',
+    'DEFAULT_REPETITIONS',
+    'MAX_REPETITIONS',
+    'ALPHA',
   ])('reads %s from the code that enforces it rather than restating it', (name) => {
     expect(source).toContain(name);
   });

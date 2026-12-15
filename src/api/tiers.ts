@@ -8,11 +8,10 @@
  *
  * The list runs Nano (75 GB/day) to 22XLarge (105.6 TB/day), smallest to
  * largest — every size Cribl defines. Only Nano to XXLarge are self-service.
- * 3XLarge to 6XLarge are enabled by Cribl on request, and 7XLarge and up (and
- * XXLarge Plus) can only be set by Cribl operators. They are all listed so an
- * engine Cribl provisioned at any size labels, orders and charts correctly, and
- * every resize to one that is not self-service says up front that it may be
- * rejected — see `access`.
+ * 3XLarge to 22XLarge (and XXLarge Plus) are set by Cribl support on request.
+ * They are all listed so an engine support put on any of them labels, orders,
+ * charts and can be timed correctly — but the app never resizes to one or
+ * creates one (see `access`, `offerableTiers`).
  *
  * Two caveats worth knowing before trusting a resize:
  *
@@ -34,7 +33,7 @@
  * actually has.
  */
 
-export type TierAccess = 'self' | 'sales' | 'operator';
+export type TierAccess = 'self' | 'support';
 
 export interface TierDef {
   /** The `tierSize` value sent to and received from the API. */
@@ -44,13 +43,13 @@ export interface TierDef {
   /** Documented daily ingest capacity in GB, or null when not published. */
   dailyGb: number | null;
   /**
-   * Who can put an engine on this size. `self`: anyone allowed to resize, in the
-   * UI or the API. `sales`: the API accepts it, but Cribl enables it for an org
-   * on request (Cribl's docs say "Contact Sales"). `operator`: only Cribl's
-   * `cribl_operator` role can set it; a customer's resize or create is rejected.
+   * Who can put an engine on this size. `self`: anyone allowed to resize or
+   * create engines, in the UI or the API. `support`: only Cribl support can, on
+   * request — this app never resizes to one or creates one, but measures an
+   * engine Cribl has already put on it.
    */
   access: TierAccess;
-  /** Not self-service — `access` is `sales` or `operator`. */
+  /** Not self-service — `access` is `support`. */
   byRequest: boolean;
   /** Other spellings that mean this same size, folded in by `canonicalTier`. */
   aliases: string[];
@@ -86,17 +85,17 @@ export const TIERS: TierDef[] = [
   // Cache-sized rather than throughput-sized: the same ingest as XXLarge on more
   // cores. Cribl keeps it off its ordinary ladder; it sits here so an engine on it
   // labels and orders sensibly.
-  { id: '2xlarge-plus', label: 'XXLarge Plus', dailyGb: 9600, access: 'operator', byRequest: true, aliases: [], confirmed: true },
-  { id: '3xlarge', label: '3XLarge', dailyGb: 14_400, access: 'sales', byRequest: true, aliases: ['xxxlarge'], confirmed: true },
-  { id: '4xlarge', label: '4XLarge', dailyGb: 19_200, access: 'sales', byRequest: true, aliases: [], confirmed: true },
-  { id: '5xlarge', label: '5XLarge', dailyGb: 24_000, access: 'sales', byRequest: true, aliases: [], confirmed: true },
-  { id: '6xlarge', label: '6XLarge', dailyGb: 28_800, access: 'sales', byRequest: true, aliases: [], confirmed: true },
+  { id: '2xlarge-plus', label: 'XXLarge Plus', dailyGb: 9600, access: 'support', byRequest: true, aliases: [], confirmed: true },
+  { id: '3xlarge', label: '3XLarge', dailyGb: 14_400, access: 'support', byRequest: true, aliases: ['xxxlarge'], confirmed: true },
+  { id: '4xlarge', label: '4XLarge', dailyGb: 19_200, access: 'support', byRequest: true, aliases: [], confirmed: true },
+  { id: '5xlarge', label: '5XLarge', dailyGb: 24_000, access: 'support', byRequest: true, aliases: [], confirmed: true },
+  { id: '6xlarge', label: '6XLarge', dailyGb: 28_800, access: 'support', byRequest: true, aliases: [], confirmed: true },
   ...[33_600, 38_400, 43_200, 48_000, 52_800, 57_600, 62_400, 67_200, 72_000, 76_800, 81_600, 86_400, 91_200, 96_000, 100_800, 105_600].map(
     (dailyGb, index): TierDef => ({
       id: `${index + 7}xlarge`,
       label: `${index + 7}XLarge`,
       dailyGb,
-      access: 'operator',
+      access: 'support',
       byRequest: true,
       aliases: [],
       confirmed: true,
@@ -183,10 +182,55 @@ export function describeTier(tier: string): string {
   return `${def.label}${capacity}${accessNote(def)}`;
 }
 
-/** " · by request" or " · Cribl operators only" for sizes that are not self-service. */
+/** " · set by Cribl support" for sizes that are not self-service. */
 export function accessNote(def: Pick<TierDef, 'access'> | null): string {
-  if (!def || def.access === 'self') return '';
-  return def.access === 'sales' ? ' · by request' : ' · Cribl operators only';
+  return def && def.access === 'support' ? ' · set by Cribl support' : '';
+}
+
+/** True for a size only Cribl support can put an engine on. */
+export function isSupportTier(tier: string): boolean {
+  return tierDef(tier)?.access === 'support';
+}
+
+/** Sizes the app can resize to or create at: Nano to XXLarge. */
+export const SELF_SERVICE_TIERS: string[] = TIERS.filter((tier) => tier.access === 'self').map((tier) => tier.id);
+
+/**
+ * Sizes the workbench lists: the self-service ones, plus any size an engine in
+ * this workspace is actually on (a support size Cribl provisioned, or one this
+ * app has never heard of), in size order. Listing all 29 would bury the eight
+ * anyone can choose under 21 nobody here can.
+ */
+export function offerableTiers(observed: string[]): string[] {
+  const seen = new Set(SELF_SERVICE_TIERS);
+  const extra: string[] = [];
+  for (const value of observed) {
+    const id = canonicalTier(value);
+    if (!id || seen.has(id) || isFederated(id)) continue;
+    seen.add(id);
+    extra.push(id);
+  }
+  return [...SELF_SERVICE_TIERS, ...extra].sort((a, b) => tierIndex(a) - tierIndex(b));
+}
+
+/**
+ * Why the app will not move an engine to `tier`, or '' when it may. Support
+ * sizes are never a resize target, and an engine's own bounds (`minimumTierSize`
+ * / `maximumTierSize` from the engines API — an engine created at 3XLarge or
+ * larger can't go back below 3XLarge) are respected rather than discovered by a
+ * rejection.
+ */
+export function resizeBlock(tier: string, bounds: { minimumTierSize?: string; maximumTierSize?: string } = {}): string {
+  const def = tierDef(tier);
+  if (def?.access === 'support') return `${def.label} is set by Cribl support. Ask support to put the engine on it, then measure it from here.`;
+  const index = tierIndex(tier);
+  if (bounds.minimumTierSize && index < tierIndex(bounds.minimumTierSize)) {
+    return `This engine can't go below ${labelTier(canonicalTier(bounds.minimumTierSize))}.`;
+  }
+  if (bounds.maximumTierSize && index > tierIndex(bounds.maximumTierSize)) {
+    return `This engine can't go above ${labelTier(canonicalTier(bounds.maximumTierSize))}.`;
+  }
+  return '';
 }
 
 export function tierIndex(tier: string): number {

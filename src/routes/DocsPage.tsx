@@ -32,6 +32,7 @@ import {
   MAX_COPIES,
   SETTLE_DEADLINE_MS,
 } from '../api/lakeCopy';
+import { ALPHA, DEFAULT_REPETITIONS, MAX_REPETITIONS } from '../api/headToHead';
 import { MAX_SELECTED } from '../api/searches';
 import { P95_MIN_SAMPLES } from '../api/stats';
 import { TIERS, describeTier } from '../api/tiers';
@@ -51,6 +52,7 @@ const SECTIONS: Section[] = [
   { id: 'sizes', title: 'Engine sizes and sweeps' },
   { id: 'federated', title: 'Federated search' },
   { id: 'copy', title: 'Copy Lake to Lakehouse' },
+  { id: 'h2h', title: 'Lake vs Lakehouse' },
   { id: 'results', title: 'Seeing what a search returned' },
   { id: 'sessions', title: 'Sessions and reading results' },
   { id: 'analysis', title: 'Analysis: is the difference real?' },
@@ -268,11 +270,7 @@ export default function DocsPage() {
                 <td>{tier.label}</td>
                 <td>{describeTier(tier.id)}</td>
                 <td>
-                  {tier.access === 'self'
-                    ? 'Self-service resize'
-                    : tier.access === 'sales'
-                      ? 'Enabled by Cribl on request'
-                      : 'Set by Cribl operators only'}
+                  {tier.access === 'self' ? 'Self-service resize' : 'Set by Cribl support'}
                 </td>
               </tr>
             ))}
@@ -417,13 +415,10 @@ export default function DocsPage() {
           </li>
           <li>
             <b>Where to copy it.</b> An existing Lakehouse dataset, or a new one. A new dataset goes
-            on an existing engine or on a new one, at any size from{' '}
-            {CREATE_SIZES[0].label} to {CREATE_SIZES[CREATE_SIZES.length - 1].label}. Only{' '}
-            {CREATE_SIZES.filter((size) => size.access === 'self').map((size) => size.label).join(', ')}{' '}
-            are self-service. {CREATE_SIZES.filter((size) => size.access === 'sales').map((size) => size.label).join(', ')}{' '}
-            are enabled by Cribl on request, and larger sizes can only be created by Cribl operators.
-            An engine created at 3XLarge or larger has no metrics Dataset and can&rsquo;t be resized
-            below 3XLarge.
+            on an existing engine or on a new one, created at any self-service size from{' '}
+            {CREATE_SIZES[0].label} to {CREATE_SIZES[CREATE_SIZES.length - 1].label}. 3XLarge to
+            22XLarge engines are set up by Cribl support: ask for one, then copy into it as an
+            existing engine.
           </li>
           <li>
             <b>Confirm.</b> The dialog lists every billable step before anything happens: the
@@ -493,6 +488,74 @@ export default function DocsPage() {
             dataset. A refused step says so in the copy&rsquo;s log.
           </li>
         </ul>
+      </section>
+
+      <section className={s.block} id="h2h">
+        <h2>Lake vs Lakehouse</h2>
+        <p>
+          The <Link to="/lake-vs-lakehouse">Lake vs Lakehouse</Link> page times one search over Cribl
+          Lake (or any federated dataset) and the same search over a Lakehouse engine, head to head.
+          The workbench can time both too, but it measures every size first and Federated last, so
+          the two sides are timed minutes or hours apart. This page interleaves them: every
+          repetition runs both sides against the same absolute window, alternating which goes first,
+          so neither side always gets the quieter moment or the warmer cache.
+        </p>
+        <ol>
+          <li>
+            <b>Pick the searches.</b> Paired searches are listed when one reads federated data and
+            the other a Lakehouse dataset — the pair a copy creates is one. Or choose any two.
+            Each copy card on <Link to="/copy">Copy Lake to Lakehouse</Link> links here with its
+            pair already picked.
+          </li>
+          <li>
+            <b>Pick the engine.</b> It defaults to the engine the Lakehouse dataset is stored on,
+            which is where its searches run. Runs are filed under that engine&rsquo;s size. This page
+            never resizes; to compare sizes, resize on the workbench (Nano to XXLarge) or have Cribl
+            support set a larger size, then run again.
+          </li>
+          <li>
+            <b>Pick the windows.</b> For a pair made by a copy, the <i>Copied range</i> is offered
+            and ticked: it is the one range where both sides are known to hold the same events. A
+            configured window that reaches outside it is flagged, because the Lakehouse side would
+            have only part of that data.
+          </li>
+          <li>
+            <b>Repetitions.</b> {DEFAULT_REPETITIONS} timed runs per side per window by default, up
+            to {MAX_REPETITIONS}, plus one warm-up per side per window that no statistic uses. Below{' '}
+            {MIN_COMPARE_SAMPLES} per side there is no significance test, only medians.
+          </li>
+          <li>
+            <b>Confirm and run.</b> The dialog lists the run count and that every Lake run is billed
+            on CPU. Stop at any time; leaving the page stops it too. Completed runs are kept.
+          </li>
+        </ol>
+        <p>Results, per window, for the session you pick:</p>
+        <ul>
+          <li>
+            <b>Speedup</b> — the Lake median over the Lakehouse median. 6× means the Lakehouse search
+            took a sixth of the time.
+          </li>
+          <li>
+            <b>Shift</b> — the Hodges-Lehmann estimate of how much faster (−) or slower (+) the
+            Lakehouse runs are, in seconds.
+          </li>
+          <li>
+            <b>p</b> and <b>effect</b> — Mann-Whitney U and Cliff&rsquo;s delta, as on Analysis. A
+            difference is called only when p &lt; {ALPHA} and the effect is more than negligible.
+          </li>
+          <li>
+            <b>Events</b> — both sides&rsquo; event counts. If they differ the two searches are not
+            reading the same data, and the verdict says so instead of naming a winner.
+          </li>
+          <li>
+            <b>Lake CPU</b> — median billable CPU per Lake run: what the federated side costs, beside
+            how long it takes.
+          </li>
+        </ul>
+        <p>
+          The runs go into the run log under a session of their own, so Sessions, Compare tiers and
+          Analysis show them as well. Copy the table as Markdown or CSV from the results card.
+        </p>
       </section>
 
       <section className={s.block} id="results">
@@ -639,10 +702,10 @@ export default function DocsPage() {
 
           <dt>A resize was rejected.</dt>
           <dd>
-            The size is not self-service: 3XLarge to 6XLarge need Cribl to enable them for your
-            org, and 7XLarge and up can only be set by Cribl operators (the table above marks
-            which). An engine created at 3XLarge or larger also can&rsquo;t be resized below
-            3XLarge.
+            The app only resizes between the self-service sizes, Nano to XXLarge, and disables the
+            button (hover for the reason) for anything else. 3XLarge to 22XLarge are set by Cribl
+            support, and an engine on 3XLarge or larger can&rsquo;t be resized below 3XLarge. A
+            rejection that still gets through is reported with the control plane&rsquo;s message.
           </dd>
 
           <dt>Copy to clipboard did nothing.</dt>
