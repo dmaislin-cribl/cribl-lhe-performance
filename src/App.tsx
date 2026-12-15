@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiUrl } from './api/cribl';
-import { PerfRunError, parseResultsPayload, runTimedQuery, searchBase } from './api/perfRun';
+import { parseResultsPayload, runTimedQuery, searchBase } from './api/perfRun';
+import { recordTimedRun } from './api/recordRun';
 import { formatBounds, resolveWindows, type WindowDef } from './api/windows';
 import { P95_MIN_SAMPLES, countsAgree, formatSec, summarizeSamples } from './api/stats';
 import {
   DEFAULT_CONFIG,
   EMPTY_RUN_LOG,
-  hashQuery,
   loadConfig,
   loadRunLog,
   repetitionsFor,
@@ -47,12 +47,12 @@ import {
   describeTier,
   isFederated,
   labelTier,
-  mergeDiscoveredTiers,
+  offerableTiers,
+  resizeBlock,
   tierDef,
   tierIndex,
 } from './api/tiers';
 import {
-  attributeRun,
   classifyDataset,
   classifySearch,
   describeCompute,
@@ -83,6 +83,9 @@ interface Engine {
   tierSize: string;
   status: string;
   effectiveStatus?: string;
+  /** Smallest size this engine may be resized to (3XLarge and up can't go back below 3XLarge). */
+  minimumTierSize?: string;
+  maximumTierSize?: string;
 }
 
 /** While an engine is mid-resize its status changes server-side with no event
@@ -114,11 +117,6 @@ function resultCell(value: unknown): string {
   return text.length > 200 ? `${text.slice(0, 200)}…` : text;
 }
 
-function runId(): string {
-  const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
-  return `${stamp}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
 /** Abortable delay, so stopping a sweep does not have to wait out a poll interval. */
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -144,11 +142,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  */
 function resizeHint(tierSize: string): string {
   const def = tierDef(tierSize);
-  if (def?.access === 'operator') {
-    return ` Only Cribl operators can set ${def.label}; a customer's resize to it is rejected. Ask Cribl to put the engine on this size.`;
-  }
-  if (def?.byRequest) {
-    return ` ${def.label} has to be enabled for your org by Cribl — ask them to turn it on, then retry.`;
+  if (def?.access === 'support') {
+    return ` ${def.label} is set by Cribl support; a resize to it from here is rejected. Ask support to put the engine on this size.`;
   }
   if (def && !def.confirmed) {
     return ` The API identifier for ${def.label} ("${tierSize}") is inferred from Cribl's documentation, which does not publish the literal values. If your workspace names it differently, the engine list will show the real value once it appears there.`;
@@ -213,12 +208,13 @@ export default function App() {
   const engine = engines.find((item) => item.id === engineId) ?? null;
   const activeTier = canonicalTier(engine?.tierSize ?? BASELINE_TIER);
   /**
-   * Sizes to offer. The documented list plus anything this workspace actually
-   * reported, so an org with a size the docs do not name is never limited to
-   * what was hardcoded here.
+   * Sizes to offer: the self-service ones (Nano to XXLarge) plus any size this
+   * workspace actually reported — so an engine Cribl support put on 3XLarge or
+   * larger is listed and measurable, without offering every support size as
+   * something this app could resize to.
    */
   const offeredTiers = useMemo(
-    () => mergeDiscoveredTiers(engines.map((item) => item.tierSize)),
+    () => offerableTiers(engines.map((item) => item.tierSize)),
     [engines],
   );
   const searchGroup = config.searchGroup;
@@ -489,83 +485,20 @@ export default function App() {
       session: SessionRecord,
       signal: AbortSignal,
     ) => {
-      const started = performance.now();
-      const query = search.text.trim();
-      const base: Omit<
-        RunRecord,
-        'totalMs' | 'engineMs' | 'queueMs' | 'totalEventCount' | 'status' | 'notes' | 'jobId'
-      > = {
-        id: runId(),
-        engine: tier,
-        window: window.id,
-        earliestSec: window.earliestSec,
-        latestSec: window.latestSec,
-        clientMs: null,
-        measured,
-        at: new Date().toISOString(),
-        dataset: deriveDataset(query),
-        queryHash: hashQuery(query),
-        searchGroup: config.searchGroup,
-        searchId: search.id,
-        searchName: search.name,
-        sessionId: session.id,
-        sessionName: session.name,
-      };
-      try {
-        const result = await runTimedQuery(query, {
-          earliestSec: window.earliestSec,
-          latestSec: window.latestSec,
+      const record = await recordTimedRun(
+        {
+          search,
+          window,
+          measured,
+          planned: tier,
+          engineTier,
+          session,
           searchGroup: config.searchGroup,
-          signal,
-        });
-        const { insight, computeWait } = result;
-        // Filed by what the server says ran, not by what was planned — a size
-        // sweep that launched an S3 search must not record it as a size.
-        const attributed = attributeRun({ planned: tier, path: insight.path, engineTier });
-        appendRun(
-          {
-            ...base,
-            engine: attributed.target,
-            jobId: result.jobId,
-            totalMs: result.totalMs,
-            engineMs: result.engineMs,
-            queueMs: result.queueMs,
-            clientMs: Math.round(result.clientMs),
-            totalEventCount: result.totalEventCount,
-            status: 'Success',
-            notes: [measured ? '' : 'Warm-up', attributed.note].filter(Boolean).join(' · '),
-            path: insight.path,
-            billableCpuMs: insight.billableCpuMs,
-            totalCpuMs: insight.totalCpuMs,
-            executors: insight.executors,
-            // Null, not zero, when the job never reported node statuses: a v1 or
-            // Lakehouse job did not "wait 0 s", it just did not say.
-            computeCold: computeWait.reported ? computeWait.peakCold : null,
-            computeWarm: computeWait.reported ? computeWait.peakWarm : null,
-            computeWaitMs: computeWait.reported ? computeWait.waitMs : null,
-            providerTypes: insight.providerTypes,
-            computeTypes: insight.computeTypes,
-            cache: insight.cache,
-          },
-          query,
-        );
-      } catch (cause) {
-        if (signal.aborted) throw cause;
-        appendRun(
-          {
-            ...base,
-            jobId: cause instanceof PerfRunError ? (cause.jobId ?? '') : '',
-            totalMs: null,
-            engineMs: null,
-            queueMs: null,
-            clientMs: Math.round(performance.now() - started),
-            totalEventCount: null,
-            status: 'Error',
-            notes: cause instanceof Error ? cause.message : String(cause),
-          },
-          query,
-        );
-      }
+        },
+        runTimedQuery,
+        signal,
+      );
+      appendRun(record, search.text.trim());
     },
     [appendRun, config.searchGroup],
   );
@@ -741,6 +674,11 @@ export default function App() {
     async (tierSize: string) => {
       setPendingResize(null);
       if (!engine) return;
+      const block = resizeBlock(tierSize, engine);
+      if (block) {
+        setError(block);
+        return;
+      }
       try {
         await requestResize(engine.id, tierSize);
         setError('');
@@ -939,6 +877,7 @@ export default function App() {
         selected: plan.steps.map((step) => step.tier),
         hasSearches: chosen.length > 0,
         steps: plan.steps,
+        bounds: engine ?? undefined,
       });
       if (problem) {
         setError(problem);
@@ -948,7 +887,7 @@ export default function App() {
       if (plan.resizes > 0) setPendingSweep({ plan, defs });
       else void runSession(defs, plan);
     },
-    [planFor, chosen.length, runSession],
+    [planFor, chosen.length, runSession, engine],
   );
 
   /**
@@ -1547,9 +1486,12 @@ export default function App() {
                   </small>
                   {!isActive && (
                     <button
-                      disabled={!engine || running}
+                      disabled={!engine || running || Boolean(resizeBlock(tier, engine ?? undefined))}
                       onClick={() => setPendingResize(tier)}
-                      title={`Resize this engine to ${describeTier(tier)} now, without running anything`}
+                      title={
+                        resizeBlock(tier, engine ?? undefined) ||
+                        `Resize this engine to ${describeTier(tier)} now, without running anything`
+                      }
                     >
                       {larger ? 'Increase' : 'Decrease'}
                     </button>
@@ -1586,9 +1528,10 @@ export default function App() {
             Resizing is a live control-plane action and is never silent: a sweep that changes size
             asks once, listing every size it will pass through, and nothing is resized until you
             confirm. Any size can be measured on its own, in any order. Nano to XXLarge are
-            self-service; 3XLarge to 6XLarge need Cribl to enable them for your org, and 7XLarge to
-            22XLarge can only be set by Cribl operators — a rejected resize is reported rather than
-            hidden. An engine taken to 3XLarge or larger can&rsquo;t be resized back below 3XLarge.
+            self-service and this app can resize between them. 3XLarge to 22XLarge are set by Cribl
+            support: ask support to put the engine on one and it appears here to be measured, but this
+            app never resizes to or from it. An engine on 3XLarge or larger can&rsquo;t go back below
+            3XLarge.
           </p>
         </section>
         )}
@@ -1882,20 +1825,6 @@ export default function App() {
               <b>{labelTier(engine.tierSize)}</b> to <b>{labelTier(pendingResize)}</b>. Billing and
               query performance change for every consumer of this engine, not just this lab.
             </p>
-            {tierDef(pendingResize)?.access === 'operator' && (
-              <p>
-                <b>Only Cribl operators can set {labelTier(pendingResize)}.</b> Without the{' '}
-                <code>cribl_operator</code> role the control plane rejects the change — nothing is
-                resized, and the rejection is reported here.
-              </p>
-            )}
-            {tierDef(pendingResize)?.access === 'sales' && (
-              <p>
-                <b>{labelTier(pendingResize)} is available by request.</b> If Cribl has not enabled it
-                for this org the control plane rejects the change — nothing is resized, and the
-                rejection is reported here.
-              </p>
-            )}
             {tierDef(pendingResize) && !tierDef(pendingResize)?.confirmed && (
               <p>
                 Cribl documents this size but not the literal API value it is sent as, so this app
@@ -1972,31 +1901,6 @@ export default function App() {
               not just this lab. The estimate assumes larger sizes are no faster, so it is an upper
               bound.
             </p>
-            {(() => {
-              const sales = pendingSweep.plan.byRequest.filter((tier) => tierDef(tier)?.access === 'sales');
-              const operator = pendingSweep.plan.byRequest.filter((tier) => tierDef(tier)?.access === 'operator');
-              return (
-                <>
-                  {sales.length > 0 && (
-                    <p>
-                      <b>{sales.map(labelTier).join(' and ')}</b> {sales.length === 1 ? 'is' : 'are'}{' '}
-                      available by request. If Cribl has not enabled {sales.length === 1 ? 'it' : 'them'}{' '}
-                      for this org the resize is rejected and the sweep stops there — earlier sizes stay
-                      measured. An engine resized to 3XLarge or larger can&rsquo;t be resized back below
-                      3XLarge.
-                    </p>
-                  )}
-                  {operator.length > 0 && (
-                    <p>
-                      <b>{operator.map(labelTier).join(' and ')}</b> can only be set by Cribl
-                      operators. Unless you have the <code>cribl_operator</code> role, the sweep stops
-                      at the first of {operator.length === 1 ? 'it' : 'them'} — earlier sizes stay
-                      measured.
-                    </p>
-                  )}
-                </>
-              );
-            })()}
             {pendingSweep.plan.unconfirmed.length > 0 && (
               <p>
                 Cribl documents{' '}

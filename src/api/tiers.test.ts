@@ -11,6 +11,10 @@ import {
   tierColor,
   tierDef,
   tierIndex,
+  SELF_SERVICE_TIERS,
+  isSupportTier,
+  offerableTiers,
+  resizeBlock,
 } from './tiers';
 
 describe('the tier table', () => {
@@ -44,10 +48,11 @@ describe('the tier table', () => {
   it('says who can set each size', () => {
     const byAccess = (access: string) => TIERS.filter((tier) => tier.access === access).map((tier) => tier.id);
     expect(byAccess('self')).toEqual(['nano', 'micro', 'xsmall', 'small', 'medium', 'large', 'xlarge', '2xlarge']);
-    expect(byAccess('sales')).toEqual(['3xlarge', '4xlarge', '5xlarge', '6xlarge']);
-    expect(byAccess('operator')).toContain('7xlarge');
-    expect(byAccess('operator')).toContain('22xlarge');
-    expect(byAccess('operator')).toContain('2xlarge-plus');
+    expect(byAccess('support')).toEqual(TIERS.filter((tier) => tier.access !== 'self').map((tier) => tier.id));
+    expect(byAccess('support')).toContain('3xlarge');
+    expect(byAccess('support')).toContain('22xlarge');
+    expect(byAccess('support')).toContain('2xlarge-plus');
+    expect(SELF_SERVICE_TIERS).toEqual(byAccess('self'));
     for (const tier of TIERS) expect(tier.byRequest).toBe(tier.access !== 'self');
   });
 
@@ -86,8 +91,26 @@ describe('labelTier and describeTier', () => {
 
   it('adds capacity, and flags the sizes Cribl has to enable', () => {
     expect(describeTier('large')).toBe('Large · 2.4 TB/day');
-    expect(describeTier('3xlarge')).toContain('by request');
-    expect(describeTier('10xlarge')).toBe('10XLarge · 48 TB/day · Cribl operators only');
+    expect(describeTier('3xlarge')).toBe('3XLarge · 14.4 TB/day · set by Cribl support');
+    expect(describeTier('10xlarge')).toBe('10XLarge · 48 TB/day · set by Cribl support');
+  });
+});
+
+describe('support sizes', () => {
+  it('offers self-service sizes, plus any size the workspace already has', () => {
+    expect(offerableTiers([])).toEqual(SELF_SERVICE_TIERS);
+    expect(offerableTiers(['medium', '4xlarge'])).toEqual([...SELF_SERVICE_TIERS, '4xlarge']);
+    expect(offerableTiers(['42xlarge'])).toEqual([...SELF_SERVICE_TIERS, '42xlarge']);
+  });
+
+  it('never resizes to a support size, and respects the engine bounds', () => {
+    expect(resizeBlock('large')).toBe('');
+    expect(resizeBlock('3xlarge')).toMatch(/Cribl support/);
+    expect(resizeBlock('22xlarge')).toMatch(/Cribl support/);
+    expect(resizeBlock('2xlarge', { maximumTierSize: 'xlarge' })).toMatch(/above XLarge/);
+    expect(resizeBlock('nano', { minimumTierSize: '2xsmall' })).toMatch(/below Micro/);
+    expect(isSupportTier('6xlarge')).toBe(true);
+    expect(isSupportTier('2xlarge')).toBe(false);
   });
 
   it('writes sub-terabyte capacity in GB, since 0.075 TB/day is unreadable', () => {

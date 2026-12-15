@@ -7,6 +7,8 @@ federated searches over remote data (S3, Azure Blob, GCS, Cribl Lake …).
 *Copy Lake to Lakehouse* (`src/api/lakeCopy.ts`, `/copy`) copies a
 search's results from Lake into a Lakehouse dataset — creating the
 engine and dataset if asked — so both sides hold the same events.
+*Lake vs Lakehouse* (`src/api/headToHead.ts`, `/lake-vs-lakehouse`) then
+times the pair head to head, interleaved, on the same windows.
 
 A Cribl Search App (Vite + React + TypeScript) that runs inside
 Cribl Search as a sandboxed iframe. Ship target: Cribl Cloud.

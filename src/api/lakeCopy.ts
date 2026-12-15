@@ -40,7 +40,7 @@
  */
 
 import { kvGet, kvPut } from './kv';
-import { TIERS, apiTierSize, type TierAccess } from './tiers';
+import { TIERS, apiTierSize } from './tiers';
 import {
   MAX_NAME_LENGTH,
   MAX_SEARCHES,
@@ -59,21 +59,15 @@ export const DATASET_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,511}$/;
 export const ENGINE_ID = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 /**
- * Sizes a new engine can be created at, as the API spells them: Cribl's
- * ordinary ladder, Nano (`3xsmall`) to 22XLarge (`22xlarge`), from the shared
- * size table. Only Nano to XXLarge are self-service; larger ones carry their
- * `access` so the page can say who can actually create them. XXLarge Plus is
- * left out — it needs a feature flag and is a single-node special case.
+ * Sizes a new engine can be created at, as the API spells them: the
+ * self-service ones, Nano (`3xsmall`) to XXLarge (`2xlarge`), from the shared
+ * size table. 3XLarge to 22XLarge are set up by Cribl support, so this app does
+ * not offer them — ask support for the engine, then copy into it as an existing
+ * engine.
  */
-export const CREATE_SIZES: { id: string; label: string; access: TierAccess }[] = TIERS.filter(
-  (tier) => tier.id !== '2xlarge-plus',
-).map((tier) => ({ id: apiTierSize(tier.id), label: tier.label, access: tier.access }));
-
-/** Sizes from 3XLarge up: no metrics Dataset, and the engine can't be resized back below 3XLarge. */
-export function isLargeCreateSize(id: string): boolean {
-  const index = CREATE_SIZES.findIndex((size) => size.id === id);
-  return index >= CREATE_SIZES.findIndex((size) => size.id === '3xlarge');
-}
+export const CREATE_SIZES: { id: string; label: string }[] = TIERS.filter((tier) => tier.access === 'self').map(
+  (tier) => ({ id: apiTierSize(tier.id), label: tier.label }),
+);
 
 export const CHUNK_HOURS = [1, 2, 6, 12, 24] as const;
 export const DEFAULT_CHUNK_HOURS = 6;
@@ -342,15 +336,6 @@ export function describeActions(plan: CopyPlan): string[] {
     actions.push(
       `Create Lakehouse engine ${plan.create.engineId} at ${label}. Engines are billed by size from the moment they are created, and this app never deletes one.`,
     );
-    if (size?.access === 'sales') {
-      actions.push(`${label} is enabled by Cribl on request. If it is not enabled for this org, Cribl rejects the engine and the copy stops before anything is written.`);
-    }
-    if (size?.access === 'operator') {
-      actions.push(`Only Cribl operators can create a ${label} engine. Without the cribl_operator role, Cribl rejects it and the copy stops before anything is written.`);
-    }
-    if (isLargeCreateSize(plan.create.newEngineSize)) {
-      actions.push(`An engine created at ${label} has no metrics Dataset and can never be resized below 3XLarge.`);
-    }
   }
   if (plan.create) {
     actions.push(

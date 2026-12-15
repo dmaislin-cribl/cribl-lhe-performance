@@ -25,7 +25,6 @@ import {
   describeActions,
   executeCopy,
   formatRange,
-  isLargeCreateSize,
   loadCopies,
   makeCopyJob,
   pairError,
@@ -401,7 +400,6 @@ export default function CopyPage() {
                       {CREATE_SIZES.map((size) => (
                         <option key={size.id} value={size.id}>
                           {size.label}
-                          {size.access === 'sales' ? ' · by request' : size.access === 'operator' ? ' · Cribl operators only' : ''}
                         </option>
                       ))}
                     </select>
@@ -411,15 +409,10 @@ export default function CopyPage() {
                   A new engine is billed by size from the moment it is created, and can take several
                   minutes to be ready. This app never deletes engines; remove it in Cribl when you are done.
                 </small>
-                {CREATE_SIZES.find((size) => size.id === newEngineSize)?.access === 'sales' && (
-                  <p className={s.warning}>This size is enabled by Cribl on request. If your org doesn&rsquo;t have it, Cribl rejects the engine.</p>
-                )}
-                {CREATE_SIZES.find((size) => size.id === newEngineSize)?.access === 'operator' && (
-                  <p className={s.warning}>Only Cribl operators (the cribl_operator role) can create this size. Anyone else is rejected.</p>
-                )}
-                {isLargeCreateSize(newEngineSize) && (
-                  <p className={s.warning}>Engines created at 3XLarge or larger have no metrics Dataset and can&rsquo;t be resized below 3XLarge.</p>
-                )}
+                <small>
+                  3XLarge to 22XLarge engines are set up by Cribl support. Ask support for one, then
+                  pick it here under <b>Existing engine</b>.
+                </small>
               </>
             )}
           </>
@@ -473,7 +466,7 @@ export default function CopyPage() {
                 </>
               )}
             </small>
-            {job.pairedSearchIds && <small>Paired test searches added.</small>}
+            {job.pairedSearchIds && <small>Paired test searches added. Time them head to head on Lake vs Lakehouse.</small>}
             {(job.status === 'completed' || job.status === 'mismatch') && outside.length > 0 && (
               <p className={s.warning}>
                 Test window{outside.length === 1 ? '' : 's'} {outside.join(', ')} reach{outside.length === 1 ? 'es' : ''} outside
@@ -495,6 +488,14 @@ export default function CopyPage() {
               )}
               {!active && (job.status === 'completed' || job.status === 'mismatch') && !job.pairedSearchIds && (
                 <button className={s.primary} onClick={() => void pair(job)}>Add as paired test searches</button>
+              )}
+              {job.pairedSearchIds && (
+                <Link
+                  className={s.linkButton}
+                  to={`/lake-vs-lakehouse?lake=${encodeURIComponent(job.pairedSearchIds[0])}&lakehouse=${encodeURIComponent(job.pairedSearchIds[1])}`}
+                >
+                  Compare Lake vs Lakehouse
+                </Link>
               )}
               <button onClick={() => setOpenId(openId === job.id ? '' : job.id)}>{openId === job.id ? 'Hide details' : 'Details'}</button>
               {!active && (

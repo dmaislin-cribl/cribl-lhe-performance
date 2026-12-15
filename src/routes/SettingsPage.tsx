@@ -8,7 +8,7 @@ import {
   type LabConfig,
 } from '../api/appSettings';
 import { P95_MIN_SAMPLES } from '../api/stats';
-import { ENGINE_TIERS, describeTier, labelTier } from '../api/tiers';
+import { describeTier, labelTier, offerableTiers } from '../api/tiers';
 import {
   MAX_SPAN_COUNT,
   MAX_WINDOWS,
@@ -341,7 +341,10 @@ export default function SettingsPage() {
 
       <label>Engine sizes to test</label>
       <div className={s.tierGrid}>
-        {ENGINE_TIERS.map((tier) => {
+        {/* Self-service sizes, plus anything already ticked so it can be unticked.
+            3XLarge and up are set by Cribl support: measure one by leaving nothing
+            ticked while the engine is on it. */}
+        {offerableTiers(config.sweepTiers).map((tier) => {
           const picked = config.sweepTiers.includes(tier);
           return (
             <label key={tier} className={s.tierItem}>
@@ -365,6 +368,8 @@ export default function SettingsPage() {
         })}
       </div>
       <span className={s.hint}>
+        3XLarge to 22XLarge are set by Cribl support, not by this app. Ask support to put the
+        engine on one, then run with nothing ticked to measure it.{' '}
         {config.sweepTiers.length === 0 ? (
           <>
             Nothing ticked, so a run measures <b>whichever size the engine is now</b> and never
@@ -379,9 +384,7 @@ export default function SettingsPage() {
             using that engine — the workbench still asks before the first one, and by default puts the
             engine back afterwards.
           </>
-        )}{' '}
-        Sizes marked <i>by request</i> must be enabled for your org by Cribl first; 4X-Large and above
-        are support-only upgrades and are deliberately not offered.
+        )}
       </span>
 
       <label htmlFor="restore" className={s.inlineLabel}>
