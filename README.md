@@ -13,7 +13,7 @@ Cribl Performance Testing is a Cribl Search app for repeatable search benchmarks
   * **Two test types.** *Lakehouse engine sizes* times searches over Lakehouse datasets on one or more engine sizes, resizing between them only after you confirm. *Federated search* times searches over remote data on the federated executors. No engine is used or resized.
   * **Pick the dataset per search,** from a list grouped by where the data lives: Lakehouse, then Federated by storage type (Amazon S3, Azure Blob Storage, Google Cloud Storage, Cribl Lake, Cribl Edge, HTTP API …).
   * **Copy Lake to Lakehouse.** Copy the results of a search over Cribl Lake (or any federated dataset) into a Lakehouse dataset, in time chunks, with `export to search`. The app can create the Lakehouse engine (any self-service size, Nano to XXLarge) and the dataset first, checks the copy by counting both sides, and turns the result into a pair of test searches.
-  * **Lake vs Lakehouse.** Time a search over Cribl Lake and the same search over a Lakehouse engine head to head: interleaved runs against identical windows, including the range a copy wrote. You get the speedup, a significance test, an event-count check that both sides read the same data, and the Lake side's billable CPU.
+  * **Lake vs Lakehouse.** Type one query and time it on a Cribl Lake dataset and a Lakehouse dataset head to head: interleaved runs over one time range, such as the range a copy wrote. You get the speedup, a significance test, an event-count check that both sides read the same data, and the Lake side's billable CPU.
   * **Server-side timings.** Every run records the total time, split into queue wait and execution. Federated runs also record billable CPU-seconds, executor fan-out, and how long the run waited for compute to start.
   * **Statistics that don't overstate.** Medians, percentiles only once the sample supports them, confidence intervals, and a significance test between sizes, or between Lakehouse and federated.
   * **See what each search returned.** Any recorded run can show the rows its search returned, fetched from the server on demand.
@@ -119,17 +119,18 @@ Nothing is required before first use. Everything below has a working default and
 3. In **Analysis**, pick either search, keep **Include counterpart** on, and set **Compare against** to Federated.
 
 ### Comparing Cribl Lake with Lakehouse on the same data
-No saved searches yet, and the data is already on both sides? On **Lake vs Lakehouse**, choose **Choose two searches…**, then under **Or start from two datasets** pick the federated dataset and the Lakehouse dataset, type the query to time (no dataset term and no time range), and press **Save as a pair and use it**. Otherwise, copy the data first:
+If the same events are already on both sides, skip to step 4. Otherwise, copy them first:
 
-1. Open **Copy Lake to Lakehouse**. Pick the Lake dataset, add any filters to the search, and choose the range (UTC) and chunk size. Make the range cover every time window you will test, because the copy doesn't receive data that arrives in Lake later.
+1. Open **Copy Lake to Lakehouse**. Pick the Lake dataset, add any filters to the search, and choose the range (UTC) and chunk size. The copy is a snapshot: data that arrives in Lake later isn't copied.
 2. Choose the destination: an existing Lakehouse dataset, or a new one on an existing or new engine.
-3. Press **Copy…**, read the list of what will be created and run, and press **Start copy**. Stay on the page while it runs. Leaving stops the copy, and **Resume** carries on later.
-4. When the card says **Copied and checked**, press **Add as paired test searches**. That saves the Lake search and its Lakehouse twin as counterparts.
-5. Press **Compare Lake vs Lakehouse** on the same card. The **Lake vs Lakehouse** page opens with the pair, the engine the dataset is on and the copied range already chosen.
-6. Set the timed runs per side (10 by default), press **Run**, and confirm. Each repetition runs both searches, alternating which goes first.
-7. Read the results card: speedup, how much faster or slower in seconds, the p-value and effect size, whether both sides returned the same events, and the Lake side's billable CPU. **Copy as Markdown** or **Copy as CSV** to share it.
-
-No copy, or no saved searches yet? On **Lake vs Lakehouse**, choose **Choose two searches…**. Under **Or start from two datasets**, pick a federated dataset and a Lakehouse dataset, type the query to time (without the dataset term or a time range), and press **Save as a pair and use it**. The two searches are saved in **Test searches**, paired. If a copy between those two datasets exists, its range is offered as a window.
+3. Press **Copy…**, read the list of what will be created and run, and press **Start copy**. Stay on the page while it runs. Leaving stops the copy, and **Resume** carries on later. When the card says **Copied and checked**, press **Compare Lake vs Lakehouse** on it.
+4. On **Lake vs Lakehouse**, fill in the form from the top:
+   * **Session name**: defaults to `Lake vs Lakehouse` plus the local time as `%Y%m%d%H%M`, for example `Lake vs Lakehouse 202612151430`.
+   * **Time range**: the last hour, 4 hours, 24 hours or 7 days (each ending at the last complete hour), a custom UTC range, or **Copied range** when a copy between the two datasets exists.
+   * **Lake (federated) dataset** and **Lakehouse dataset**. The Lakehouse side runs on the engine its dataset is stored on, and the page shows which.
+   * **Query**: typed once, without the dataset term or a time range. It runs as `dataset="…" | your query` on each side.
+5. Press **Run**, and confirm. Each side gets one warm-up and 10 timed runs, and each repetition alternates which side goes first.
+6. Read the results card: speedup, how much faster or slower in seconds, the p-value and effect size, whether both sides returned the same events, and the Lake side's billable CPU. **Copy as Markdown** or **Copy as CSV** to share it.
 
 The runs also land in **Sessions**, **Compare tiers** and **Analysis**. To compare engine sizes, resize the engine on the workbench (Nano to XXLarge), or have Cribl support set a larger size, and run the comparison again.
 
