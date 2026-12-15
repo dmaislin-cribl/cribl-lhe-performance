@@ -32,7 +32,7 @@ import {
   MAX_COPIES,
   SETTLE_DEADLINE_MS,
 } from '../api/lakeCopy';
-import { ALPHA, DEFAULT_REPETITIONS, MAX_REPETITIONS } from '../api/headToHead';
+import { ALPHA, RANGE_PRESETS, RUNS_PER_SIDE } from '../api/headToHead';
 import { MAX_SELECTED } from '../api/searches';
 import { P95_MIN_SAMPLES } from '../api/stats';
 import { TIERS, describeTier } from '../api/tiers';
@@ -493,47 +493,44 @@ export default function DocsPage() {
       <section className={s.block} id="h2h">
         <h2>Lake vs Lakehouse</h2>
         <p>
-          The <Link to="/lake-vs-lakehouse">Lake vs Lakehouse</Link> page times one search over Cribl
-          Lake (or any federated dataset) and the same search over a Lakehouse engine, head to head.
-          The workbench can time both too, but it measures every size first and Federated last, so
-          the two sides are timed minutes or hours apart. This page interleaves them: every
-          repetition runs both sides against the same absolute window, alternating which goes first,
-          so neither side always gets the quieter moment or the warmer cache.
+          The <Link to="/lake-vs-lakehouse">Lake vs Lakehouse</Link> page runs the same query on a
+          Cribl Lake (or any federated) dataset and on a Lakehouse dataset, head to head. The workbench
+          can time both too, but it measures every size first and Federated last, so the two sides are
+          timed minutes or hours apart. This page interleaves them: every repetition runs both sides
+          over the same absolute range, alternating which goes first, so neither side always gets the
+          quieter moment or the warmer cache.
         </p>
         <ol>
           <li>
-            <b>Pick the searches.</b> Paired searches are listed when one reads federated data and
-            the other a Lakehouse dataset — the pair a copy creates is one. Or choose any two: each
-            side lists only the saved searches whose dataset runs there. Each copy card on{' '}
-            <Link to="/copy">Copy Lake to Lakehouse</Link> links here with its pair already picked.
-            No saved searches yet? Under <i>Or start from two datasets</i>, pick a federated dataset
-            and a Lakehouse dataset, type the query to time (without the dataset or a time range),
-            and press <i>Save as a pair and use it</i>: the app saves the two searches in Test
-            searches, paired, and chooses them.
+            <b>Session name.</b> Defaults to <i>Lake vs Lakehouse</i> plus the local date and time as{' '}
+            <code>%Y%m%d%H%M</code>, for example <code>Lake vs Lakehouse 202612151430</code>. Edit it if
+            you like.
           </li>
           <li>
-            <b>Pick the engine.</b> It defaults to the engine the Lakehouse dataset is stored on,
-            which is where its searches run. Runs are filed under that engine&rsquo;s size. This page
+            <b>Time range.</b> {RANGE_PRESETS.map((preset) => preset.label).join(', ')}, each ending at
+            the last complete hour, or a custom range in UTC. When a copy between the two datasets you
+            pick has finished, <i>Copied range</i> is offered and chosen: it is the one range where both
+            sides are known to hold the same events. Each copy card on{' '}
+            <Link to="/copy">Copy Lake to Lakehouse</Link> links here with its datasets and range filled in.
+          </li>
+          <li>
+            <b>Datasets.</b> A federated dataset for the Lake side, a Lakehouse dataset for the other.
+            The Lakehouse side runs on the engine its dataset is stored on, and the page shows which. It
             never resizes; to compare sizes, resize on the workbench (Nano to XXLarge) or have Cribl
             support set a larger size, then run again.
           </li>
           <li>
-            <b>Pick the windows.</b> For a pair made by a copy, the <i>Copied range</i> is offered
-            and ticked: it is the one range where both sides are known to hold the same events. A
-            configured window that reaches outside it is flagged, because the Lakehouse side would
-            have only part of that data.
+            <b>Query.</b> Typed once, without the <code>dataset=</code> term or a time range. The page
+            runs it as <code>dataset=&quot;…&quot; | your query</code> on each side.
           </li>
           <li>
-            <b>Repetitions.</b> {DEFAULT_REPETITIONS} timed runs per side per window by default, up
-            to {MAX_REPETITIONS}, plus one warm-up per side per window that no statistic uses. Below{' '}
-            {MIN_COMPARE_SAMPLES} per side there is no significance test, only medians.
-          </li>
-          <li>
-            <b>Confirm and run.</b> The dialog lists the run count and that every Lake run is billed
-            on CPU. Stop at any time; leaving the page stops it too. Completed runs are kept.
+            <b>Run.</b> {RUNS_PER_SIDE} timed runs per side, after one warm-up each that no statistic
+            uses — enough for the significance test, which needs {MIN_COMPARE_SAMPLES}. The dialog
+            lists the run count and that every Lake run is billed on CPU. Stop at any time; leaving the
+            page stops it too. Completed runs are kept.
           </li>
         </ol>
-        <p>Results, per window, for the session you pick:</p>
+        <p>Results, for the session you pick:</p>
         <ul>
           <li>
             <b>Speedup</b> — the Lake median over the Lakehouse median. 6× means the Lakehouse search
@@ -557,8 +554,9 @@ export default function DocsPage() {
           </li>
         </ul>
         <p>
-          The runs go into the run log under a session of their own, so Sessions, Compare tiers and
-          Analysis show them as well. Copy the table as Markdown or CSV from the results card.
+          The runs go into the run log under the session name, so Sessions, Compare tiers and Analysis
+          show them as well. The page does not add searches to Test searches. Copy the table as
+          Markdown or CSV from the results card.
         </p>
       </section>
 

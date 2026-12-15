@@ -3,26 +3,26 @@ import type { RunRecord } from './appSettings';
 import { buildCatalog } from './federated';
 import {
   COPIED_WINDOW_ID,
+  CUSTOM_WINDOW_ID,
+  RANGE_PRESETS,
+  SESSION_NOTE,
   copyBetween,
-  datasetPairError,
   datasetsBySide,
-  pairFromDatasets,
-  searchOnDataset,
-  searchesForSide,
-  findPairs,
+  defaultSessionName,
   formatRatio,
   headToHeadSessions,
-  lakehouseEngineOf,
   planSteps,
-  planWarnings,
+  resolveRange,
   resultsToCsv,
   resultsToMarkdown,
-  SESSION_NOTE,
+  runInputError,
+  searchOnDataset,
+  sideSearch,
   summarizeRuns,
   validatePlan,
   type H2HPlan,
 } from './headToHead';
-import type { SavedSearch, SearchLibrary } from './searches';
+import type { SavedSearch } from './searches';
 
 const CATALOG = buildCatalog([
   { id: 'lake_logs', type: 'cribl_lake', provider: 'cribl_lake' },
@@ -100,30 +100,6 @@ describe('planSteps', () => {
   });
 });
 
-describe('pairs', () => {
-  it('finds Lake/Lakehouse pairs, Lake first, once each', () => {
-    const library: SearchLibrary = {
-      searches: [LHE, LAKE, search('loner', 'dataset="lake_logs"')],
-      selectedIds: [],
-    };
-    const pairs = findPairs(library, CATALOG);
-    expect(pairs).toHaveLength(1);
-    expect(pairs[0].lake.id).toBe('lake');
-    expect(pairs[0].lakehouse.id).toBe('lhe');
-  });
-
-  it('skips pairs it cannot classify', () => {
-    const library: SearchLibrary = { searches: [LAKE, LHE], selectedIds: [] };
-    expect(findPairs(library, null)).toEqual([]);
-  });
-
-  it('reads the engine a Lakehouse dataset is on', () => {
-    expect(lakehouseEngineOf(LHE.text, CATALOG)).toBe('perf_engine');
-    expect(lakehouseEngineOf(LAKE.text, CATALOG)).toBeNull();
-    expect(lakehouseEngineOf('dataset="lhe_logs,lhe_other"', CATALOG)).toBeNull();
-  });
-});
-
 describe('validatePlan', () => {
   it('accepts a complete plan', () => {
     expect(validatePlan(plan())).toBeNull();
@@ -137,13 +113,8 @@ describe('validatePlan', () => {
     expect(validatePlan(plan({ engineTier: '' }))).toMatch(/engine/);
     expect(validatePlan(plan({ windows: [{ id: 'x', label: 'x', earliestSec: 10, latestSec: 10 }] }))).toMatch(/ends/);
   });
-
-  it('warns when the sample is too small to test, or the sides are swapped', () => {
-    expect(planWarnings(plan({ repetitions: 3 }), CATALOG).join(' ')).toMatch(/significance/);
-    expect(planWarnings(plan({ lake: LHE, lakehouse: LAKE }), CATALOG)).toHaveLength(2);
-    expect(planWarnings(plan(), CATALOG)).toEqual([]);
-  });
 });
+
 
 describe('summarizeRuns', () => {
   const lakeRuns = Array.from({ length: 10 }, (_, index) =>
@@ -218,8 +189,7 @@ describe('helpers', () => {
   });
 });
 
-describe('starting from two datasets', () => {
-  const EMPTY: SearchLibrary = { searches: [], selectedIds: [] };
+describe('one query on two datasets', () => {
   const input = { lakeDataset: 'lake_logs', lakehouseDataset: 'lhe_logs', query: '| summarize n=count()' };
 
   it('splits the catalog into the two sides', () => {
@@ -227,39 +197,26 @@ describe('starting from two datasets', () => {
     expect(datasetsBySide(null)).toEqual({ lake: [], lakehouse: [] });
   });
 
-  it('offers each side only the searches that run there', () => {
-    const unknown = search('u', 'dataset="nowhere" | limit 1');
-    expect(searchesForSide([LAKE, LHE, unknown], CATALOG, 'lake').map((entry) => entry.id)).toEqual(['lake', 'u']);
-    expect(searchesForSide([LAKE, LHE, unknown], CATALOG, 'lakehouse').map((entry) => entry.id)).toEqual(['lhe', 'u']);
-  });
-
   it('puts the same query on both datasets', () => {
     expect(searchOnDataset('lake_logs', '| summarize n=count()')).toBe('dataset="lake_logs"\n| summarize n=count()');
     expect(searchOnDataset('lake_logs', 'summarize n=count()')).toBe('dataset="lake_logs"\n| summarize n=count()');
   });
 
-  it('says what is missing before it saves anything', () => {
-    expect(datasetPairError(EMPTY, { ...input, lakeDataset: '' })).toMatch(/Lake/);
-    expect(datasetPairError(EMPTY, { ...input, lakehouseDataset: '' })).toMatch(/Lakehouse/);
-    expect(datasetPairError(EMPTY, { ...input, query: ' | ' })).toMatch(/query/);
-    expect(datasetPairError(EMPTY, { ...input, query: 'dataset="x" | limit 1' })).toMatch(/dataset/);
-    expect(datasetPairError(EMPTY, input)).toBeUndefined();
+  it('says what is missing', () => {
+    expect(runInputError({ ...input, lakeDataset: '' })).toMatch(/Lake/);
+    expect(runInputError({ ...input, lakehouseDataset: '' })).toMatch(/Lakehouse/);
+    expect(runInputError({ ...input, query: ' | ' })).toMatch(/query/);
+    expect(runInputError({ ...input, query: 'dataset="x" | limit 1' })).toMatch(/dataset/);
+    expect(runInputError(input)).toBeUndefined();
   });
 
-  it('saves two paired searches that the pair finder then offers', () => {
-    const made = pairFromDatasets(EMPTY, input, 1_700_000_000_000);
-    expect(made.ids).not.toBeNull();
-    expect(made.library.searches).toHaveLength(2);
-    const pairs = findPairs(made.library, CATALOG);
-    expect(pairs).toHaveLength(1);
-    expect([pairs[0].lake.id, pairs[0].lakehouse.id]).toEqual(made.ids);
-    expect(pairs[0].lake.name).toBe('Lake · lake_logs');
-  });
-
-  it('leaves the library alone when the input is incomplete', () => {
-    const made = pairFromDatasets(EMPTY, { ...input, query: '' }, 0);
-    expect(made.ids).toBeNull();
-    expect(made.library).toBe(EMPTY);
+  it('names each side by its dataset, with an id that follows the text', () => {
+    const lake = sideSearch('lake', 'lake_logs', input.query);
+    expect(lake.name).toBe('Lake · lake_logs');
+    expect(lake.text).toBe('dataset="lake_logs"\n| summarize n=count()');
+    expect(sideSearch('lake', 'lake_logs', input.query).id).toBe(lake.id);
+    expect(sideSearch('lake', 'lake_logs', '| limit 1').id).not.toBe(lake.id);
+    expect(sideSearch('lakehouse', 'lhe_logs', input.query).id).toMatch(/^h2h-lakehouse-/);
   });
 
   it('finds the latest finished copy between two datasets', () => {
@@ -272,5 +229,31 @@ describe('starting from two datasets', () => {
     expect(copyBetween(copies, 'lake_logs', 'lhe_logs')?.updatedAt).toBe(3);
     expect(copyBetween(copies, 'lake_logs', 'nope')).toBeNull();
     expect(copyBetween(copies, '', 'lhe_logs')).toBeNull();
+  });
+});
+
+describe('time range', () => {
+  const NOW = Date.UTC(2026, 11, 15, 14, 37);
+  const HOUR_S = 3600;
+
+  it('ends a preset at the last complete hour', () => {
+    const range = resolveRange({ kind: 'preset', id: 'L4H' }, NOW)!;
+    expect(range.latestSec).toBe(Date.UTC(2026, 11, 15, 14) / 1000);
+    expect(range.latestSec - range.earliestSec).toBe(4 * HOUR_S);
+    expect(range.label).toBe('Last 4 hours');
+    expect(RANGE_PRESETS.map((preset) => preset.id)).toContain(range.id);
+  });
+
+  it('keeps a copied or custom range as given, and rejects an empty one', () => {
+    expect(resolveRange({ kind: 'copy', earliestSec: 0, latestSec: HOUR_S }, NOW)).toMatchObject({ id: COPIED_WINDOW_ID, latestSec: HOUR_S });
+    expect(resolveRange({ kind: 'custom', earliestSec: 0, latestSec: HOUR_S }, NOW)).toMatchObject({ id: CUSTOM_WINDOW_ID });
+    expect(resolveRange({ kind: 'custom', earliestSec: HOUR_S, latestSec: HOUR_S }, NOW)).toBeNull();
+    expect(resolveRange({ kind: 'custom', earliestSec: NaN, latestSec: HOUR_S }, NOW)).toBeNull();
+    expect(resolveRange({ kind: 'preset', id: 'nope' }, NOW)).toBeNull();
+  });
+
+  it('names a session with a %Y%m%d%H%M suffix in local time', () => {
+    const local = new Date(2026, 0, 5, 9, 7).getTime();
+    expect(defaultSessionName(local)).toBe(`${SESSION_NOTE} 202601050907`);
   });
 });

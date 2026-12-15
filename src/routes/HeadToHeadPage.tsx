@@ -1,11 +1,13 @@
 /**
- * Lake vs Lakehouse: time a search over Cribl Lake and the same search over a
- * Lakehouse engine, head to head, on the same windows.
+ * Lake vs Lakehouse: the same query on a Cribl Lake (federated) dataset and on
+ * a Lakehouse dataset, timed head to head over one time range.
  *
- * Planning, run order and the statistics live in headToHead.ts; one run is
- * recorded by recordRun.ts exactly as the workbench records it. Runs go into
- * the shared run log under a session of their own, so Sessions, Compare tiers
- * and Analysis read them too.
+ * The operator names the session, picks the range and the two datasets, and
+ * types the query once. The Lakehouse engine is the one the dataset is stored
+ * on, and the run count is fixed (`RUNS_PER_SIDE`), so there is nothing else to
+ * choose. Run order and statistics live in headToHead.ts; one run is recorded
+ * by recordRun.ts exactly as the workbench records it, into the shared run log
+ * under a session of its own.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -22,54 +24,50 @@ import {
 } from '../api/appSettings';
 import { copyToClipboard } from '../api/exportResults';
 import {
-  copyBetween,
-  datasetPairError,
-  datasetsBySide,
-  pairFromDatasets,
-  searchesForSide,
   COPIED_WINDOW_ID,
-  DEFAULT_REPETITIONS,
-  MAX_REPETITIONS,
+  CUSTOM_WINDOW_ID,
+  RANGE_PRESETS,
+  RUNS_PER_SIDE,
   SESSION_NOTE,
-  findPairs,
+  copyBetween,
+  datasetsBySide,
+  defaultSessionName,
   formatRatio,
   headToHeadSessions,
-  lakehouseEngineOf,
   planSteps,
-  planWarnings,
+  resolveRange,
   resultsToCsv,
   resultsToMarkdown,
+  runInputError,
+  sideSearch,
   summarizeRuns,
   validatePlan,
   type H2HPlan,
-  type H2HWindow,
+  type RangeChoice,
   type WindowResult,
 } from '../api/headToHead';
-import { formatRange, loadCopies, windowsOutsideCopy, type CopyJob, type EngineInfo } from '../api/lakeCopy';
+import { datasetOptionLabel } from '../api/federated';
+import { formatRange, loadCopies, type CopyJob, type EngineInfo } from '../api/lakeCopy';
 import { listEngines } from '../api/lakehouseAdmin';
-import { MIN_COMPARE_SAMPLES } from '../api/perfStats';
 import { runTimedQuery } from '../api/perfRun';
 import { recordTimedRun } from '../api/recordRun';
-import { deriveDataset, isRunnable, loadLibrary, saveLibrary, SEARCH_PLACEHOLDER, type SavedSearch, type SearchLibrary } from '../api/searches';
-import {
-  endSession,
-  makeSession,
-  runsInSession,
-  suggestSessionName,
-  uniqueSessionName,
-  upsertSession,
-} from '../api/sessions';
+import { endSession, makeSession, runsInSession, uniqueSessionName, upsertSession } from '../api/sessions';
 import { formatSec } from '../api/stats';
 import { FEDERATED, canonicalTier, labelTier } from '../api/tiers';
 import { useDatasetCatalog } from '../api/useDatasetCatalog';
-import { formatBounds, resolveWindows } from '../api/windows';
 import StatusBanner from '../components/StatusBanner';
 import s from './HeadToHeadPage.module.css';
 
-const MANUAL = '__manual__';
+const HOUR_MS = 3_600_000;
 
-function pairKey(lakeId: string, lakehouseId: string): string {
-  return `${lakeId}|${lakehouseId}`;
+/** `YYYY-MM-DDTHH:mm` in UTC, for a datetime-local input the page reads as UTC. */
+function toInput(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 16);
+}
+
+function fromInput(value: string): number {
+  const ms = Date.parse(`${value}:00Z`);
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : NaN;
 }
 
 function percent(value: number | null): string {
@@ -81,40 +79,36 @@ function pValue(result: WindowResult): string {
   return result.p < 0.001 ? '< 0.001' : result.p.toFixed(3);
 }
 
+interface PendingRun {
+  plan: H2HPlan;
+  engineId: string;
+  sessionName: string;
+}
+
 export default function HeadToHeadPage() {
   const [params] = useSearchParams();
   const [config, setConfig] = useState<LabConfig>(DEFAULT_CONFIG);
   const searchGroup = config.searchGroup;
   const catalog = useDatasetCatalog(searchGroup);
-  const [library, setLibrary] = useState<SearchLibrary | null>(null);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [copies, setCopies] = useState<CopyJob[]>([]);
   const [log, setLog] = useState<RunLog>(EMPTY_RUN_LOG);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const [pick, setPick] = useState(() => {
-    const lake = params.get('lake');
-    const lakehouse = params.get('lakehouse');
-    return lake && lakehouse ? pairKey(lake, lakehouse) : '';
-  });
-  const [manualLake, setManualLake] = useState('');
-  const [manualLakehouse, setManualLakehouse] = useState('');
-  // Start from two datasets: the operator picks one per side and types the query (never prefilled).
-  const [pairLakeDs, setPairLakeDs] = useState('');
-  const [pairLakehouseDs, setPairLakehouseDs] = useState('');
-  const [pairQuery, setPairQuery] = useState('');
-  const [pairSaving, setPairSaving] = useState(false);
-  const [engineId, setEngineId] = useState('');
-  const [windowIds, setWindowIds] = useState<string[]>([]);
-  const [useCopied, setUseCopied] = useState(true);
-  const [repetitions, setRepetitions] = useState(Math.max(MIN_COMPARE_SAMPLES, DEFAULT_REPETITIONS));
-  const [sessionName, setSessionName] = useState('');
+  const [sessionName, setSessionName] = useState(() => defaultSessionName());
+  // '' until the operator picks: then the copied range when there is one, else the last hour.
+  const [rangeId, setRangeId] = useState(() => (params.get('range') === 'copy' ? COPIED_WINDOW_ID : ''));
+  const [customStart, setCustomStart] = useState(() => toInput(Math.floor(Date.now() / HOUR_MS) * HOUR_MS - HOUR_MS));
+  const [customEnd, setCustomEnd] = useState(() => toInput(Math.floor(Date.now() / HOUR_MS) * HOUR_MS));
+  const [lakeDataset, setLakeDataset] = useState(() => params.get('lake') ?? '');
+  const [lakehouseDataset, setLakehouseDataset] = useState(() => params.get('lakehouse') ?? '');
+  const [query, setQuery] = useState(() => params.get('query') ?? '');
   // Fixed when the page opens, so the bounds shown do not move under the reader;
-  // a run resolves its windows afresh when it starts.
+  // a run resolves its range again when it is confirmed.
   const [anchorMs] = useState(() => Date.now());
 
-  const [confirming, setConfirming] = useState<H2HPlan | null>(null);
+  const [confirming, setConfirming] = useState<PendingRun | null>(null);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState('');
   const [viewId, setViewId] = useState('');
@@ -123,7 +117,6 @@ export default function HeadToHeadPage() {
 
   useEffect(() => {
     void loadConfig().then(setConfig);
-    void loadLibrary().then(setLibrary);
     void loadCopies().then(setCopies);
     void loadRunLog().then((stored) => {
       logRef.current = stored;
@@ -146,108 +139,46 @@ export default function HeadToHeadPage() {
   // Runs happen in this page. Leaving it stops them; completed runs are kept.
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const pairs = useMemo(() => (library ? findPairs(library, catalog) : []), [library, catalog]);
-  const runnable = useMemo(() => (library ? library.searches.filter(isRunnable) : []), [library]);
-  const byId = useMemo(() => new Map(runnable.map((search) => [search.id, search])), [runnable]);
-  const lakeChoices = useMemo(() => searchesForSide(runnable, catalog, 'lake'), [runnable, catalog]);
-  const lakehouseChoices = useMemo(() => searchesForSide(runnable, catalog, 'lakehouse'), [runnable, catalog]);
   const sides = useMemo(() => datasetsBySide(catalog), [catalog]);
-  const pairProblem = library
-    ? datasetPairError(library, { lakeDataset: pairLakeDs, lakehouseDataset: pairLakehouseDs, query: pairQuery })
-    : 'The search library is still loading.';
+  const copy = useMemo(() => copyBetween(copies, lakeDataset, lakehouseDataset), [copies, lakeDataset, lakehouseDataset]);
+  const activeRange = rangeId === COPIED_WINDOW_ID && !copy ? 'L1H' : rangeId || (copy ? COPIED_WINDOW_ID : 'L1H');
 
-  async function savePairFromDatasets() {
-    if (!library || pairProblem) return;
-    const made = pairFromDatasets(library, { lakeDataset: pairLakeDs, lakehouseDataset: pairLakehouseDs, query: pairQuery }, Date.now());
-    if (!made.ids) return;
-    setPairSaving(true);
-    try {
-      await saveLibrary(made.library);
-      setLibrary(made.library);
-      setPick(pairKey(made.ids[0], made.ids[1]));
-      setPairQuery('');
-      setNotice(`Saved the pair ${pairLakeDs} ↔ ${pairLakehouseDs} to Test searches and chose it.`);
-    } catch (cause) {
-      setError(`Could not save the pair: ${cause instanceof Error ? cause.message : String(cause)}`);
-    } finally {
-      setPairSaving(false);
+  const choice = useCallback((): RangeChoice => {
+    if (activeRange === COPIED_WINDOW_ID && copy) {
+      return { kind: 'copy', earliestSec: copy.plan.earliestSec, latestSec: copy.plan.latestSec };
     }
-  }
+    if (activeRange === CUSTOM_WINDOW_ID) {
+      return { kind: 'custom', earliestSec: fromInput(customStart), latestSec: fromInput(customEnd) };
+    }
+    return { kind: 'preset', id: activeRange };
+  }, [activeRange, copy, customStart, customEnd]);
+  const shownRange = resolveRange(choice(), anchorMs);
 
-  // Default to the first pair once the library is in; a pair from the URL wins.
-  const activePick = pick || (pairs[0] ? pairKey(pairs[0].lake.id, pairs[0].lakehouse.id) : MANUAL);
-  const [lakeId, lakehouseId] =
-    activePick === MANUAL ? [manualLake, manualLakehouse] : (activePick.split('|') as [string, string]);
-  const lake: SavedSearch | null = byId.get(lakeId) ?? null;
-  const lakehouse: SavedSearch | null = byId.get(lakehouseId) ?? null;
-
-  const datasetEngine = lakehouse ? lakehouseEngineOf(lakehouse.text, catalog) : null;
-  const activeEngineId = engineId || datasetEngine || engines.find((item) => item.status === 'ready')?.id || engines[0]?.id || '';
-  const engine = engines.find((item) => item.id === activeEngineId) ?? null;
+  // The engine is the one the Lakehouse dataset is stored on: that is where its searches run.
+  const engineId = lakehouseDataset ? (catalog?.get(lakehouseDataset)?.engine ?? '') : '';
+  const engine = engines.find((item) => item.id === engineId) ?? null;
   const engineTier = engine?.tierSize ? canonicalTier(engine.tierSize) : '';
 
-  // The copy that made this pair, if any: its range is the one window where both
-  // sides are known to hold the same events.
-  // A pair saved from two datasets has no copy of its own, so fall back to the
-  // latest finished copy between the same two datasets.
-  const copy = useMemo(
-    () =>
-      copies.find(
-        (job) => job.pairedSearchIds?.[0] === lakeId && job.pairedSearchIds?.[1] === lakehouseId,
-      ) ?? (lake && lakehouse ? copyBetween(copies, deriveDataset(lake.text), deriveDataset(lakehouse.text)) : null),
-    [copies, lakeId, lakehouseId, lake, lakehouse],
-  );
+  const input = { lakeDataset, lakehouseDataset, query };
+  const problem =
+    runInputError(input) ??
+    (!shownRange ? 'The time range ends before it starts.' : undefined) ??
+    (!engineId
+      ? `Can't tell which engine ${lakehouseDataset} is stored on.`
+      : !engineTier
+        ? `Engine ${engineId} is not in the engine list, so its size is unknown.`
+        : undefined);
 
-  const configWindows = config.windows;
-  const shownWindows = useMemo(() => resolveWindows(configWindows, anchorMs), [configWindows, anchorMs]);
-  const pickedIds = windowIds.length || copy ? windowIds : configWindows.slice(0, 1).map((window) => window.id);
-  const outside = useMemo(
-    () =>
-      copy
-        ? new Set(
-            windowsOutsideCopy(
-              shownWindows.filter((window) => pickedIds.includes(window.id)),
-              copy.plan,
-            ),
-          )
-        : new Set<string>(),
-    [copy, shownWindows, pickedIds],
-  );
-
-  const buildPlan = useCallback((): H2HPlan => {
-    const resolved = resolveWindows(
-      configWindows.filter((window) => pickedIds.includes(window.id)),
-      Date.now(),
-    );
-    const windows: H2HWindow[] = resolved.map((window) => ({
-      id: window.id,
-      label: window.label,
-      earliestSec: window.earliestSec,
-      latestSec: window.latestSec,
-    }));
-    if (copy && useCopied) {
-      windows.unshift({
-        id: COPIED_WINDOW_ID,
-        label: 'Copied range',
-        earliestSec: copy.plan.earliestSec,
-        latestSec: copy.plan.latestSec,
-      });
-    }
-    return { lake, lakehouse, windows, repetitions, engineTier };
-  }, [configWindows, pickedIds, copy, useCopied, lake, lakehouse, repetitions, engineTier]);
-
-  const draft = buildPlan();
-  const problem = validatePlan(draft);
-  const warnings = [
-    ...planWarnings(draft, catalog),
-    ...(datasetEngine && engine && datasetEngine !== engine.id
-      ? [`${lakehouse?.name} reads a dataset stored on ${datasetEngine}, not ${engine.id}. Lakehouse searches run on their dataset's engine, so runs would be filed under the wrong size.`]
-      : []),
-    ...(outside.size
-      ? [`${[...outside].join(', ')} ${outside.size === 1 ? 'reaches' : 'reach'} outside the copied range, so the Lakehouse side has only part of that data and the event counts will not match.`]
-      : []),
-  ];
-  const totalRuns = planSteps(draft.windows, repetitions).length;
+  function buildPlan(nowMs: number): H2HPlan {
+    const window = resolveRange(choice(), nowMs);
+    return {
+      lake: sideSearch('lake', lakeDataset, query),
+      lakehouse: sideSearch('lakehouse', lakehouseDataset, query),
+      windows: window ? [window] : [],
+      repetitions: RUNS_PER_SIDE,
+      engineTier,
+    };
+  }
 
   /** Persist a change to the shared run log. Reads the ref so concurrent appends never drop a run. */
   const writeLog = useCallback((update: (current: RunLog) => RunLog) => {
@@ -258,10 +189,10 @@ export default function HeadToHeadPage() {
   }, []);
 
   const run = useCallback(
-    async (plan: H2HPlan) => {
+    async ({ plan, engineId: runEngine, sessionName: wanted }: PendingRun) => {
       setConfirming(null);
       if (!plan.lake || !plan.lakehouse) return;
-      const sides = { lake: plan.lake, lakehouse: plan.lakehouse };
+      const sidesToRun = { lake: plan.lake, lakehouse: plan.lakehouse };
       const controller = new AbortController();
       abortRef.current = controller;
       setRunning(true);
@@ -272,31 +203,24 @@ export default function HeadToHeadPage() {
       logRef.current = fresh;
       setLog(fresh);
 
-      const label = `${labelTier(plan.engineTier)} vs Lake`;
       const session = makeSession({
-        name: uniqueSessionName(
-          fresh.sessions,
-          sessionName.trim() ||
-            suggestSessionName({ tier: label, windowCount: plan.windows.length, searchCount: 2 }),
-        ),
+        name: uniqueSessionName(fresh.sessions, wanted.trim() || defaultSessionName()),
         tier: plan.engineTier,
         windowIds: plan.windows.map((window) => window.id),
         searchNames: [plan.lake.name, plan.lakehouse.name],
         repetitions: plan.repetitions,
-        notes: `${SESSION_NOTE}: ${plan.lake.name} vs ${plan.lakehouse.name} on ${activeEngineId} (${labelTier(plan.engineTier)}), interleaved.`,
+        notes: `${SESSION_NOTE}: ${plan.lake.name} vs ${plan.lakehouse.name} on ${runEngine} (${labelTier(plan.engineTier)}), interleaved.`,
       });
       writeLog((current) => ({ ...current, sessions: upsertSession(current.sessions, session) }));
       setViewId(session.id);
-      setSessionName('');
 
-      const windows = new Map(plan.windows.map((window) => [window.id, window]));
+      const window = plan.windows[0];
       const steps = planSteps(plan.windows, plan.repetitions);
       try {
         for (const [index, step] of steps.entries()) {
-          const window = windows.get(step.windowId)!;
-          const search = sides[step.side];
+          const search = sidesToRun[step.side];
           setProgress(
-            `${session.name} · ${window.label} · ${step.side === 'lake' ? 'Lake' : 'Lakehouse'} · ${
+            `${session.name} · ${step.side === 'lake' ? 'Lake' : 'Lakehouse'} · ${
               step.measured ? `run ${step.repetition} of ${plan.repetitions}` : 'warm-up'
             } (${index}/${steps.length} done)`,
           );
@@ -333,19 +257,25 @@ export default function HeadToHeadPage() {
           setError(cause instanceof Error ? cause.message : String(cause));
         }
       } finally {
+        // A fresh default for the next run, so it is not renamed to "… 2".
+        setSessionName(defaultSessionName());
         setProgress('');
         setRunning(false);
         abortRef.current = null;
       }
     },
-    [activeEngineId, searchGroup, sessionName, writeLog],
+    [searchGroup, writeLog],
   );
 
   const sessions = useMemo(() => headToHeadSessions(log.sessions), [log.sessions]);
   const viewed = sessions.find((session) => session.id === viewId) ?? sessions[0] ?? null;
   const labels = useMemo(
-    () => Object.fromEntries(configWindows.map((window) => [window.id, window.label])),
-    [configWindows],
+    () => ({
+      ...Object.fromEntries(config.windows.map((window) => [window.id, window.label])),
+      ...Object.fromEntries(RANGE_PRESETS.map((preset) => [preset.id, preset.label])),
+      [CUSTOM_WINDOW_ID]: 'Custom range',
+    }),
+    [config.windows],
   );
   const results = useMemo(
     () => (viewed ? summarizeRuns(runsInSession(log.runs, viewed.id), labels) : []),
@@ -362,218 +292,149 @@ export default function HeadToHeadPage() {
             Searches: viewed.searchNames.join(' vs '),
             'Lakehouse size': labelTier(viewed.tier),
             Started: viewed.startedAt,
-            'Timed runs per side per window': String(viewed.repetitions),
+            'Timed runs per side': String(viewed.repetitions),
           });
     const ok = await copyToClipboard(text);
     if (ok) setNotice(`Copied the results as ${format === 'csv' ? 'CSV' : 'Markdown'}.`);
     else setError('The clipboard is unavailable here. Click the page and try again.');
   }
 
+  const totalRuns = planSteps([{ id: 'x' }], RUNS_PER_SIDE).length;
+
   return (
     <div className={s.page}>
       <h1>Lake vs Lakehouse</h1>
       <p className={s.intro}>
-        Time a search over Cribl Lake and the same search over a Lakehouse engine, head to head. Each
-        repetition runs both sides against the same absolute window, alternating which goes first, so
-        neither side is measured at a quieter moment than the other. Put the same events on both sides
-        first with <Link to="/copy">Copy Lake to Lakehouse</Link>, which also creates the pair of
-        searches this page uses.
+        Run the same query on a Cribl Lake dataset and on a Lakehouse dataset, head to head. Each repetition runs
+        both sides over the same time range, alternating which goes first, so neither side is measured at a quieter
+        moment than the other. To put the same events on both sides first, use{' '}
+        <Link to="/copy">Copy Lake to Lakehouse</Link>.
       </p>
 
       {error && <StatusBanner kind="error">{error}</StatusBanner>}
       {notice && <StatusBanner kind="info">{notice}</StatusBanner>}
 
       <section className={s.card}>
-        <h2>What to compare</h2>
-        <label htmlFor="pair">Searches</label>
-        <select id="pair" value={activePick} disabled={running} onChange={(event) => setPick(event.target.value)}>
-          {pairs.map((pair) => (
-            <option key={pairKey(pair.lake.id, pair.lakehouse.id)} value={pairKey(pair.lake.id, pair.lakehouse.id)}>
-              {pair.lake.name} ↔ {pair.lakehouse.name}
-            </option>
-          ))}
-          <option value={MANUAL}>Choose two searches…</option>
-        </select>
-        {!pairs.length && library && (
-          <small>
-            No paired Lake and Lakehouse searches yet. Pair two on <Link to="/searches">Test searches</Link>, make
-            a pair from a copy, or choose two below.
-          </small>
-        )}
-        {activePick === MANUAL && (
-          <div className={s.row}>
-            <div>
-              <label htmlFor="lakeSearch">Lake (federated) search</label>
-              <select id="lakeSearch" value={manualLake} disabled={running} onChange={(event) => setManualLake(event.target.value)}>
-                <option value="">{lakeChoices.length ? 'Choose…' : 'No Lake searches saved yet'}</option>
-                {lakeChoices.map((search) => (
-                  <option key={search.id} value={search.id}>
-                    {search.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="lhSearch">Lakehouse search</label>
-              <select
-                id="lhSearch"
-                value={manualLakehouse}
-                disabled={running}
-                onChange={(event) => setManualLakehouse(event.target.value)}
-              >
-                <option value="">{lakehouseChoices.length ? 'Choose…' : 'No Lakehouse searches saved yet'}</option>
-                {lakehouseChoices.map((search) => (
-                  <option key={search.id} value={search.id}>
-                    {search.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        )}
-        {activePick === MANUAL && (
-          <div className={s.fromDatasets}>
-            <h3>Or start from two datasets</h3>
-            <small>
-              Pick the dataset on each side and type the query to time. The app saves it as two paired searches in{' '}
-              <Link to="/searches">Test searches</Link> and chooses them here.
-            </small>
-            <div className={s.row}>
-              <div>
-                <label htmlFor="pairLakeDs">Lake (federated) dataset</label>
-                <select id="pairLakeDs" value={pairLakeDs} disabled={running || pairSaving} onChange={(event) => setPairLakeDs(event.target.value)}>
-                  <option value="">{!catalog ? 'Loading datasets…' : sides.lake.length ? 'Choose…' : 'No federated datasets found'}</option>
-                  {sides.lake.map((id) => (
-                    <option key={id} value={id}>
-                      {id}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="pairLakehouseDs">Lakehouse dataset</label>
-                <select
-                  id="pairLakehouseDs"
-                  value={pairLakehouseDs}
-                  disabled={running || pairSaving}
-                  onChange={(event) => setPairLakehouseDs(event.target.value)}
-                >
-                  <option value="">{!catalog ? 'Loading datasets…' : sides.lakehouse.length ? 'Choose…' : 'No Lakehouse datasets found'}</option>
-                  {sides.lakehouse.map((id) => (
-                    <option key={id} value={id}>
-                      {id}
-                      {catalog?.get(id)?.engine ? ` · ${catalog.get(id)!.engine}` : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <label htmlFor="pairQuery">Query after the dataset (no time range: the windows below set it)</label>
-            <textarea
-              id="pairQuery"
-              rows={3}
-              value={pairQuery}
-              disabled={running || pairSaving}
-              placeholder={SEARCH_PLACEHOLDER.split('\n').slice(1).join('\n')}
-              onChange={(event) => setPairQuery(event.target.value)}
-            />
-            {pairProblem && (pairLakeDs || pairLakehouseDs || pairQuery) && <p className={s.problem}>{pairProblem}</p>}
-            <div className={s.actions}>
-              <button type="button" className={s.primary} disabled={Boolean(pairProblem) || running || pairSaving} onClick={() => void savePairFromDatasets()}>
-                {pairSaving ? 'Saving…' : 'Save as a pair and use it'}
-              </button>
-            </div>
-          </div>
-        )}
-        {lake && lakehouse && (
-          <div className={s.row}>
-            <pre className={s.query}>{lake.text}</pre>
-            <pre className={s.query}>{lakehouse.text}</pre>
-          </div>
-        )}
-
-        <label htmlFor="engine">Lakehouse engine</label>
-        <select id="engine" value={activeEngineId} disabled={running} onChange={(event) => setEngineId(event.target.value)}>
-          {engines.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.id} · {item.tierSize ? labelTier(canonicalTier(item.tierSize)) : 'size unknown'}
-              {item.status && item.status !== 'ready' ? ` · ${item.status}` : ''}
-              {item.id === datasetEngine ? ' · this dataset’s engine' : ''}
-            </option>
-          ))}
-        </select>
-        <small>
-          Runs are filed under this engine&rsquo;s size. To compare several sizes, resize the engine on the{' '}
-          <Link to="/">workbench</Link> (Nano to XXLarge) and run again; 3XLarge to 22XLarge are set by Cribl support.
-        </small>
-      </section>
-
-      <section className={s.card}>
-        <h2>Windows and repetitions</h2>
-        {copy && (
-          <label className={s.check}>
-            <input type="checkbox" checked={useCopied} disabled={running} onChange={(event) => setUseCopied(event.target.checked)} />
-            Copied range · {formatRange(copy.plan)}
-            <span className={s.muted}> — where both sides hold the same events</span>
-          </label>
-        )}
-        {shownWindows.map((window) => (
-          <label key={window.id} className={s.check}>
-            <input
-              type="checkbox"
-              checked={pickedIds.includes(window.id)}
-              disabled={running}
-              onChange={(event) =>
-                setWindowIds(
-                  event.target.checked ? [...pickedIds, window.id] : pickedIds.filter((id) => id !== window.id),
-                )
-              }
-            />
-            {window.id} · {window.label} <span className={s.muted}>{formatBounds(window)}</span>
-            {outside.has(window.id) && <span className={s.warnText}> · outside the copied range</span>}
-          </label>
-        ))}
         <div className={s.row}>
           <div>
-            <label htmlFor="reps">Timed runs per side, per window</label>
-            <input
-              id="reps"
-              type="number"
-              min={1}
-              max={MAX_REPETITIONS}
-              value={repetitions}
-              disabled={running}
-              onChange={(event) => setRepetitions(Number(event.target.value))}
-            />
-          </div>
-          <div>
-            <label htmlFor="session">Session name (optional)</label>
+            <label htmlFor="session">Session name</label>
             <input id="session" value={sessionName} disabled={running} onChange={(event) => setSessionName(event.target.value)} />
           </div>
+          <div>
+            <label htmlFor="range">Time range</label>
+            <select id="range" value={activeRange} disabled={running} onChange={(event) => setRangeId(event.target.value)}>
+              {copy && <option value={COPIED_WINDOW_ID}>Copied range</option>}
+              {RANGE_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label}
+                </option>
+              ))}
+              <option value={CUSTOM_WINDOW_ID}>Custom…</option>
+            </select>
+          </div>
         </div>
+        {activeRange === CUSTOM_WINDOW_ID && (
+          <div className={s.row}>
+            <div>
+              <label htmlFor="start">From (UTC)</label>
+              <input id="start" type="datetime-local" value={customStart} disabled={running} onChange={(event) => setCustomStart(event.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="end">To (UTC)</label>
+              <input id="end" type="datetime-local" value={customEnd} disabled={running} onChange={(event) => setCustomEnd(event.target.value)} />
+            </div>
+          </div>
+        )}
         <small>
-          Each side also gets one warm-up per window, not counted. {MIN_COMPARE_SAMPLES} or more timed runs per side
-          gives a significance test.
+          {shownRange ? formatRange(shownRange) : 'Choose a range that ends after it starts.'}
+          {activeRange === COPIED_WINDOW_ID
+            ? ' — the range copied from Lake, where both sides hold the same events.'
+            : activeRange !== CUSTOM_WINDOW_ID
+              ? ' — ends at the last complete hour, resolved again when you run.'
+              : ''}
         </small>
 
-        {problem && <p className={s.problem}>{problem}</p>}
-        {warnings.map((warning) => (
-          <p key={warning} className={s.warning}>
-            {warning}
-          </p>
-        ))}
+        <div className={s.row}>
+          <div>
+            <label htmlFor="lakeDs">Lake (federated) dataset</label>
+            <select id="lakeDs" value={lakeDataset} disabled={running} onChange={(event) => setLakeDataset(event.target.value)}>
+              <option value="">{!catalog ? 'Loading datasets…' : sides.lake.length ? 'Choose…' : 'No federated datasets found'}</option>
+              {sides.lake.map((id) => (
+                <option key={id} value={id}>
+                  {datasetOptionLabel(catalog, id)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="lakehouseDs">Lakehouse dataset</label>
+            <select
+              id="lakehouseDs"
+              value={lakehouseDataset}
+              disabled={running}
+              onChange={(event) => setLakehouseDataset(event.target.value)}
+            >
+              <option value="">{!catalog ? 'Loading datasets…' : sides.lakehouse.length ? 'Choose…' : 'No Lakehouse datasets found'}</option>
+              {sides.lakehouse.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {lakehouseDataset && (
+          <small>
+            {engineId
+              ? `Runs on ${engineId}${engineTier ? ` (${labelTier(engineTier)})` : ''}, the engine this dataset is stored on.`
+              : 'The catalog does not say which engine this dataset is on.'}
+          </small>
+        )}
+
+        <label htmlFor="query">Query (runs on both datasets)</label>
+        <textarea
+          id="query"
+          rows={4}
+          value={query}
+          disabled={running}
+          placeholder="summarize events = count()"
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <small>
+          Without the <code>dataset=</code> term or a time range: the page adds each dataset, and the time range above
+          sets the bounds.
+          {lakeDataset && lakehouseDataset && query.trim() && (
+            <>
+              {' '}Lake runs <code>{sideSearch('lake', lakeDataset, query).text.replace('\n', ' ')}</code>.
+            </>
+          )}
+        </small>
+
+        {problem && (lakeDataset || lakehouseDataset || query) && <p className={s.problem}>{problem}</p>}
         <div className={s.actions}>
           {running ? (
             <button className={s.stop} onClick={() => abortRef.current?.abort()}>
               Stop
             </button>
           ) : (
-            <button className={s.primary} disabled={Boolean(problem)} onClick={() => setConfirming(buildPlan())}>
+            <button
+              className={s.primary}
+              disabled={Boolean(problem)}
+              onClick={() => {
+                const plan = buildPlan(Date.now());
+                const invalid = validatePlan(plan);
+                if (invalid) setError(invalid);
+                else setConfirming({ plan, engineId, sessionName });
+              }}
+            >
               Run {totalRuns} searches
             </button>
           )}
           {progress && <span className={s.muted}>{progress}</span>}
         </div>
+        <small>
+          {RUNS_PER_SIDE} timed runs per side, after one uncounted warm-up each — enough for a significance test.
+        </small>
       </section>
 
       <h2 className={s.listTitle}>Results</h2>
@@ -601,7 +462,7 @@ export default function HeadToHeadPage() {
           {viewed && (
             <small>
               {viewed.searchNames.join(' vs ')} · Lakehouse on {labelTier(viewed.tier)} · {viewed.repetitions} timed runs per
-              side per window. Times are start to finish on the server&rsquo;s clock.
+              side. Times are start to finish on the server&rsquo;s clock.
             </small>
           )}
           {!results.length ? (
@@ -610,7 +471,7 @@ export default function HeadToHeadPage() {
             <table className={s.results}>
               <thead>
                 <tr>
-                  <th>Window</th>
+                  <th>Time range</th>
                   <th>Lake median</th>
                   <th>Lakehouse median</th>
                   <th>Speedup</th>
@@ -683,7 +544,7 @@ export default function HeadToHeadPage() {
         </section>
       )}
 
-      {confirming && confirming.lake && confirming.lakehouse && (
+      {confirming && confirming.plan.lake && confirming.plan.lakehouse && (
         <div className={s.modalScrim} role="presentation" onClick={() => setConfirming(null)}>
           <div
             className={s.modal}
@@ -692,21 +553,20 @@ export default function HeadToHeadPage() {
             aria-labelledby="h2h-title"
             onClick={(event) => event.stopPropagation()}
           >
-            <h2 id="h2h-title">Run the comparison?</h2>
+            <h2 id="h2h-title">Run “{confirming.sessionName.trim() || 'Lake vs Lakehouse'}”?</h2>
             <ul>
               <li>
-                {planSteps(confirming.windows, confirming.repetitions).length} searches:{' '}
-                {confirming.windows.length} {confirming.windows.length === 1 ? 'window' : 'windows'} × 2 sides ×{' '}
-                {confirming.repetitions} timed runs, plus one warm-up per side per window.
+                {planSteps(confirming.plan.windows, confirming.plan.repetitions).length} searches: 2 sides ×{' '}
+                {confirming.plan.repetitions} timed runs, plus one warm-up per side.
               </li>
               <li>
-                <b>{confirming.lake.name}</b> runs on the federated executors and is billed on CPU, every run.
+                <b>{confirming.plan.lake.name}</b> runs on the federated executors and is billed on CPU, every run.
               </li>
               <li>
-                <b>{confirming.lakehouse.name}</b> runs on {activeEngineId} ({labelTier(confirming.engineTier)}). Nothing is
-                resized.
+                <b>{confirming.plan.lakehouse.name}</b> runs on {confirming.engineId} (
+                {labelTier(confirming.plan.engineTier)}). Nothing is resized.
               </li>
-              {confirming.windows.map((window) => (
+              {confirming.plan.windows.map((window) => (
                 <li key={window.id}>
                   {window.label}: {formatRange(window)}
                 </li>

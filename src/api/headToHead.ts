@@ -10,17 +10,18 @@
  * absolute bounds. That is what makes "Lakehouse was 6× faster" a claim about
  * the two stores rather than about when each was measured.
  *
- * The usual case is a pair made by *Copy Lake to Lakehouse*: the copied range is
- * offered as a window of its own, because outside it the Lakehouse side has no
- * data and the comparison would be timing an empty search.
+ * The page takes one query and runs it on a federated dataset and a Lakehouse
+ * dataset (`sideSearch`). After *Copy Lake to Lakehouse*, the copied range is
+ * offered as the time range (`copyBetween`), because outside it the Lakehouse
+ * side has only part of the data.
  *
  * Everything here is pure; the page owns the network and the run log.
  */
 
-import type { RunRecord } from './appSettings';
-import { classifyDataset, classifySearch, type DatasetCatalog } from './federated';
-import { cliffsDelta, hodgesLehmann, interpretDelta, mannWhitney, MIN_COMPARE_SAMPLES, type EffectSize } from './perfStats';
-import { deriveDataset, isRunnable, makeSearch, MAX_NAME_LENGTH, MAX_SEARCHES, setCounterpart, uniqueName, type SavedSearch, type SearchLibrary } from './searches';
+import { hashQuery, type RunRecord } from './appSettings';
+import { classifyDataset, type DatasetCatalog } from './federated';
+import { cliffsDelta, hodgesLehmann, interpretDelta, mannWhitney, type EffectSize } from './perfStats';
+import { deriveDataset, isRunnable, MAX_NAME_LENGTH, type SavedSearch } from './searches';
 import { countsAgree, quantile, summarizeSamples } from './stats';
 import { isFederated } from './tiers';
 import { toCsv, toMarkdown } from './exportResults';
@@ -70,40 +71,6 @@ export function planSteps(windows: { id: string }[], repetitions: number): H2HSt
   return steps;
 }
 
-export interface PairCandidate {
-  lake: SavedSearch;
-  lakehouse: SavedSearch;
-}
-
-/**
- * Paired searches (`counterpartId`) where one side reads federated data and the
- * other a Lakehouse dataset, oriented Lake first. Pairs the catalog cannot
- * classify are left out; the page lets the operator pick two searches by hand.
- */
-export function findPairs(library: SearchLibrary, catalog: DatasetCatalog | null): PairCandidate[] {
-  const byId = new Map(library.searches.map((search) => [search.id, search]));
-  const pairs: PairCandidate[] = [];
-  const seen = new Set<string>();
-  for (const search of library.searches) {
-    const other = search.counterpartId ? byId.get(search.counterpartId) : undefined;
-    if (!other || seen.has(search.id) || seen.has(other.id)) continue;
-    seen.add(search.id);
-    seen.add(other.id);
-    const a = classifySearch(search.text, catalog);
-    const b = classifySearch(other.text, catalog);
-    if (a === 'federated' && b === 'lakehouse') pairs.push({ lake: search, lakehouse: other });
-    else if (a === 'lakehouse' && b === 'federated') pairs.push({ lake: other, lakehouse: search });
-  }
-  return pairs;
-}
-
-/** The engine a Lakehouse search's dataset is stored on, when the catalog says. */
-export function lakehouseEngineOf(text: string, catalog: DatasetCatalog | null): string | null {
-  const named = deriveDataset(text);
-  if (!named || named.includes(',') || /[*?]/.test(named)) return null;
-  return catalog?.get(named)?.engine ?? null;
-}
-
 export interface H2HPlan {
   lake: Pick<SavedSearch, 'id' | 'name' | 'text'> | null;
   lakehouse: Pick<SavedSearch, 'id' | 'name' | 'text'> | null;
@@ -125,22 +92,6 @@ export function validatePlan(plan: H2HPlan): string | null {
   }
   if (!plan.engineTier || isFederated(plan.engineTier)) return 'Choose the engine the Lakehouse search runs on.';
   return null;
-}
-
-export function planWarnings(plan: H2HPlan, catalog: DatasetCatalog | null): string[] {
-  const warnings: string[] = [];
-  if (plan.repetitions < MIN_COMPARE_SAMPLES) {
-    warnings.push(
-      `Under ${MIN_COMPARE_SAMPLES} repetitions there is no significance test — the results show medians only.`,
-    );
-  }
-  if (plan.lake && classifySearch(plan.lake.text, catalog) === 'lakehouse') {
-    warnings.push(`${plan.lake.name} reads a Lakehouse dataset, so the "Lake" side is not federated.`);
-  }
-  if (plan.lakehouse && classifySearch(plan.lakehouse.text, catalog) === 'federated') {
-    warnings.push(`${plan.lakehouse.name} reads a federated dataset, so the "Lakehouse" side does not use an engine.`);
-  }
-  return warnings;
 }
 
 export interface SideSummary {
@@ -348,19 +299,6 @@ export function datasetsBySide(catalog: DatasetCatalog | null): { lake: string[]
   return { lake: lake.sort(byId), lakehouse: lakehouse.sort(byId) };
 }
 
-/** The searches a side may use: those whose dataset runs there, plus any the catalog can't place. */
-export function searchesForSide<T extends Pick<SavedSearch, 'text'>>(
-  searches: T[],
-  catalog: DatasetCatalog | null,
-  side: 'lake' | 'lakehouse',
-): T[] {
-  return searches.filter((search) => {
-    const placement = classifySearch(search.text, catalog);
-    if (placement === 'unknown' || placement === 'mixed') return true;
-    return side === 'lakehouse' ? placement === 'lakehouse' : placement === 'federated';
-  });
-}
-
 export interface DatasetPairInput {
   lakeDataset: string;
   lakehouseDataset: string;
@@ -368,46 +306,83 @@ export interface DatasetPairInput {
   query: string;
 }
 
-/** The full search for one side: the dataset term, then the operator's query. */
-export function searchOnDataset(dataset: string, query: string): string {
-  const rest = query.trim().replace(/^\|\s*/, '');
-  return `dataset="${dataset}"\n| ${rest}`;
-}
-
-/** Why two datasets and a query can't become a pair, or undefined when they can. */
-export function datasetPairError(library: SearchLibrary, input: DatasetPairInput): string | undefined {
+/** Why two datasets and a query can't be compared, or undefined when they can. */
+export function runInputError(input: DatasetPairInput): string | undefined {
   if (!input.lakeDataset) return 'Choose the Lake (federated) dataset.';
   if (!input.lakehouseDataset) return 'Choose the Lakehouse dataset.';
   const rest = input.query.trim().replace(/^\|\s*/, '');
-  if (!rest) return 'Type the query that runs after the dataset, for example: summarize events = count()';
+  if (!rest) return 'Type the query to run on both datasets, for example: summarize events = count()';
   if (/\bdataset\s*=/i.test(rest)) return 'Leave the dataset out of the query: it is added for each side.';
-  if (library.searches.length + 2 > MAX_SEARCHES) return `The search library is full (${MAX_SEARCHES}).`;
   return undefined;
 }
 
 /**
- * Two saved searches, the same query on each dataset, paired so this page, Analysis
- * and Compare read them as one test case. The library is not changed when the input
- * can't make a pair.
+ * The search one side runs. Not saved to the library: the id is derived from
+ * the text, so the same dataset and query always file under the same search in
+ * the run log, and Analysis can still group them.
  */
-export function pairFromDatasets(
-  library: SearchLibrary,
-  input: DatasetPairInput,
-  nowMs: number,
-): { library: SearchLibrary; ids: [string, string] | null } {
-  if (datasetPairError(library, input)) return { library, ids: null };
-  const notes = `Paired on Lake vs Lakehouse: the same query on ${input.lakeDataset} and ${input.lakehouseDataset}.`;
-  const lake = makeSearch(
-    { name: uniqueName(library, `Lake · ${input.lakeDataset}`.slice(0, MAX_NAME_LENGTH)), text: searchOnDataset(input.lakeDataset, input.query), notes },
-    nowMs,
-  );
-  const withLake = { ...library, searches: [...library.searches, lake] };
-  const lakehouse = makeSearch(
-    { name: uniqueName(withLake, `Lakehouse · ${input.lakehouseDataset}`.slice(0, MAX_NAME_LENGTH)), text: searchOnDataset(input.lakehouseDataset, input.query), notes },
-    nowMs + 1,
-  );
-  const both = { ...withLake, searches: [...withLake.searches, lakehouse] };
-  return { library: setCounterpart(both, lake.id, lakehouse.id), ids: [lake.id, lakehouse.id] };
+export function sideSearch(side: Side, dataset: string, query: string): { id: string; name: string; text: string } {
+  const text = searchOnDataset(dataset, query);
+  return {
+    id: `h2h-${side}-${hashQuery(text)}`,
+    name: `${side === 'lake' ? 'Lake' : 'Lakehouse'} · ${dataset}`.slice(0, MAX_NAME_LENGTH),
+    text,
+  };
+}
+
+/** Timed runs each side gets in a comparison, after one warm-up. */
+export const RUNS_PER_SIDE = DEFAULT_REPETITIONS;
+
+export interface RangePreset {
+  id: string;
+  label: string;
+  hours: number;
+}
+
+/**
+ * Quick ranges. Each ends at the last complete hour, so a Lakehouse dataset
+ * still receiving the current hour is not timed against a Lake that has it.
+ */
+export const RANGE_PRESETS: RangePreset[] = [
+  { id: 'L1H', label: 'Last hour', hours: 1 },
+  { id: 'L4H', label: 'Last 4 hours', hours: 4 },
+  { id: 'L24H', label: 'Last 24 hours', hours: 24 },
+  { id: 'L7D', label: 'Last 7 days', hours: 168 },
+];
+
+export type RangeChoice =
+  | { kind: 'preset'; id: string }
+  | { kind: 'copy'; earliestSec: number; latestSec: number }
+  | { kind: 'custom'; earliestSec: number; latestSec: number };
+
+export const CUSTOM_WINDOW_ID = 'CUSTOM';
+
+/** Absolute bounds for a range choice, resolved once so both sides search the same data. */
+export function resolveRange(choice: RangeChoice, nowMs: number): H2HWindow | null {
+  if (choice.kind === 'preset') {
+    const preset = RANGE_PRESETS.find((entry) => entry.id === choice.id);
+    if (!preset) return null;
+    const latestSec = Math.floor(nowMs / 3_600_000) * 3600;
+    return { id: preset.id, label: preset.label, earliestSec: latestSec - preset.hours * 3600, latestSec };
+  }
+  if (!(choice.latestSec > choice.earliestSec)) return null;
+  return choice.kind === 'copy'
+    ? { id: COPIED_WINDOW_ID, label: 'Copied range', earliestSec: choice.earliestSec, latestSec: choice.latestSec }
+    : { id: CUSTOM_WINDOW_ID, label: 'Custom range', earliestSec: choice.earliestSec, latestSec: choice.latestSec };
+}
+
+/** `Lake vs Lakehouse 202612151430`: the name, then local %Y%m%d%H%M. */
+export function defaultSessionName(nowMs = Date.now()): string {
+  const date = new Date(nowMs);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}${pad(date.getHours())}${pad(date.getMinutes())}`;
+  return `${SESSION_NOTE} ${stamp}`;
+}
+
+/** The full search for one side: the dataset term, then the operator's query. */
+export function searchOnDataset(dataset: string, query: string): string {
+  const rest = query.trim().replace(/^\|\s*/, '');
+  return `dataset="${dataset}"\n| ${rest}`;
 }
 
 /**

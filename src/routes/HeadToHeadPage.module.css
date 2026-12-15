@@ -17,8 +17,6 @@
 .card textarea { font-family: var(--cds-font-mono); font-size: 12px; line-height: 1.55; resize: vertical; }
 .page small { display: block; color: var(--cds-color-fg-muted); font-size: 12px; }
 
-.fromDatasets { border-top: 1px solid var(--cds-color-border); margin-top: 16px; padding-top: 12px; }
-.fromDatasets h3 { font-size: 14px; margin: 0 0 4px; }
 
 .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .choice { display: flex; gap: 20px; flex-wrap: wrap; margin: 4px 0 6px; }
@@ -73,9 +71,6 @@
 .modalActions { display: flex; gap: 10px; justify-content: flex-end; }
 
 .muted { color: var(--cds-color-fg-muted); font-weight: 400; }
-.card .check { display: flex; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 400; color: var(--cds-color-fg); margin-top: 6px; }
-.card .check input { width: auto; margin: 0; }
-.row .query { margin: 10px 0 0; overflow: auto; }
 .resultHead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 8px; }
 .resultHead select { width: auto; min-width: 280px; padding: 7px 10px; border: 1px solid var(--cds-color-border); border-radius: 4px; background: var(--cds-color-bg); color: var(--cds-color-fg); }
 .resultHead .actions { margin-top: 0; }

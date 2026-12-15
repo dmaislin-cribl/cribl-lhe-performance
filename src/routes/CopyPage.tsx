@@ -466,7 +466,7 @@ export default function CopyPage() {
                 </>
               )}
             </small>
-            {job.pairedSearchIds && <small>Paired test searches added. Time them head to head on Lake vs Lakehouse.</small>}
+            {job.pairedSearchIds && <small>Paired test searches added.</small>}
             {(job.status === 'completed' || job.status === 'mismatch') && outside.length > 0 && (
               <p className={s.warning}>
                 Test window{outside.length === 1 ? '' : 's'} {outside.join(', ')} reach{outside.length === 1 ? 'es' : ''} outside
@@ -489,10 +489,10 @@ export default function CopyPage() {
               {!active && (job.status === 'completed' || job.status === 'mismatch') && !job.pairedSearchIds && (
                 <button className={s.primary} onClick={() => void pair(job)}>Add as paired test searches</button>
               )}
-              {job.pairedSearchIds && (
+              {!active && (job.status === 'completed' || job.status === 'mismatch') && (
                 <Link
                   className={s.linkButton}
-                  to={`/lake-vs-lakehouse?lake=${encodeURIComponent(job.pairedSearchIds[0])}&lakehouse=${encodeURIComponent(job.pairedSearchIds[1])}`}
+                  to={`/lake-vs-lakehouse?lake=${encodeURIComponent(deriveDataset(job.plan.sourceQuery))}&lakehouse=${encodeURIComponent(job.plan.destDataset)}&range=copy`}
                 >
                   Compare Lake vs Lakehouse
                 </Link>
