@@ -40,6 +40,7 @@ import {
 } from './api/searches';
 import {
   BASELINE_TIER,
+  accessNote,
   apiTierSize,
   FEDERATED,
   canonicalTier,
@@ -143,6 +144,9 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  */
 function resizeHint(tierSize: string): string {
   const def = tierDef(tierSize);
+  if (def?.access === 'operator') {
+    return ` Only Cribl operators can set ${def.label}; a customer's resize to it is rejected. Ask Cribl to put the engine on this size.`;
+  }
   if (def?.byRequest) {
     return ` ${def.label} has to be enabled for your org by Cribl — ask them to turn it on, then retry.`;
   }
@@ -1539,7 +1543,7 @@ export default function App() {
                             ? `${def.dailyGb.toLocaleString()} GB/day`
                             : `${(def.dailyGb / 1000).toLocaleString()} TB/day`
                           : 'Reported by this workspace'}
-                    {def?.byRequest && ' · by request'}
+                    {accessNote(def)}
                   </small>
                   {!isActive && (
                     <button
@@ -1581,10 +1585,10 @@ export default function App() {
           <p className={s.callout}>
             Resizing is a live control-plane action and is never silent: a sweep that changes size
             asks once, listing every size it will pass through, and nothing is resized until you
-            confirm. Any size can be measured on its own, in any order. 4XLarge and above are not
-            offered because Cribl only grants them through a support request; 3XLarge needs Cribl to
-            enable it for your org, and the API names for sizes this app has not yet seen are
-            inferred from the docs — a rejected resize is reported rather than hidden.
+            confirm. Any size can be measured on its own, in any order. Nano to XXLarge are
+            self-service; 3XLarge to 6XLarge need Cribl to enable them for your org, and 7XLarge to
+            22XLarge can only be set by Cribl operators — a rejected resize is reported rather than
+            hidden. An engine taken to 3XLarge or larger can&rsquo;t be resized back below 3XLarge.
           </p>
         </section>
         )}
@@ -1878,7 +1882,14 @@ export default function App() {
               <b>{labelTier(engine.tierSize)}</b> to <b>{labelTier(pendingResize)}</b>. Billing and
               query performance change for every consumer of this engine, not just this lab.
             </p>
-            {tierDef(pendingResize)?.byRequest && (
+            {tierDef(pendingResize)?.access === 'operator' && (
+              <p>
+                <b>Only Cribl operators can set {labelTier(pendingResize)}.</b> Without the{' '}
+                <code>cribl_operator</code> role the control plane rejects the change — nothing is
+                resized, and the rejection is reported here.
+              </p>
+            )}
+            {tierDef(pendingResize)?.access === 'sales' && (
               <p>
                 <b>{labelTier(pendingResize)} is available by request.</b> If Cribl has not enabled it
                 for this org the control plane rejects the change — nothing is resized, and the
@@ -1961,15 +1972,31 @@ export default function App() {
               not just this lab. The estimate assumes larger sizes are no faster, so it is an upper
               bound.
             </p>
-            {pendingSweep.plan.byRequest.length > 0 && (
-              <p>
-                <b>{pendingSweep.plan.byRequest.map(labelTier).join(' and ')}</b>{' '}
-                {pendingSweep.plan.byRequest.length === 1 ? 'is' : 'are'} available by request. If
-                Cribl has not enabled{' '}
-                {pendingSweep.plan.byRequest.length === 1 ? 'it' : 'them'} for this org the resize is
-                rejected and the sweep stops there — earlier sizes stay measured.
-              </p>
-            )}
+            {(() => {
+              const sales = pendingSweep.plan.byRequest.filter((tier) => tierDef(tier)?.access === 'sales');
+              const operator = pendingSweep.plan.byRequest.filter((tier) => tierDef(tier)?.access === 'operator');
+              return (
+                <>
+                  {sales.length > 0 && (
+                    <p>
+                      <b>{sales.map(labelTier).join(' and ')}</b> {sales.length === 1 ? 'is' : 'are'}{' '}
+                      available by request. If Cribl has not enabled {sales.length === 1 ? 'it' : 'them'}{' '}
+                      for this org the resize is rejected and the sweep stops there — earlier sizes stay
+                      measured. An engine resized to 3XLarge or larger can&rsquo;t be resized back below
+                      3XLarge.
+                    </p>
+                  )}
+                  {operator.length > 0 && (
+                    <p>
+                      <b>{operator.map(labelTier).join(' and ')}</b> can only be set by Cribl
+                      operators. Unless you have the <code>cribl_operator</code> role, the sweep stops
+                      at the first of {operator.length === 1 ? 'it' : 'them'} — earlier sizes stay
+                      measured.
+                    </p>
+                  )}
+                </>
+              );
+            })()}
             {pendingSweep.plan.unconfirmed.length > 0 && (
               <p>
                 Cribl documents{' '}

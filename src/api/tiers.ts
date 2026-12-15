@@ -6,25 +6,23 @@
  * size, never its rank in a result set, so hiding a size never repaints the
  * others.
  *
- * The list runs Nano (75 GB/day) to 3XLarge (14 TB/day), smallest to largest.
- *
- * **4XLarge, 5XLarge and 6XLarge are documented but deliberately absent.** Cribl
- * only grants them through a support request, so an operator cannot resize into
- * one from this app — offering them would produce a sweep step that is certain to
- * be rejected mid-series, after the smaller sizes have already been measured.
- * `mergeDiscoveredTiers` still folds them in if an org is actually running one.
+ * The list runs Nano (75 GB/day) to 22XLarge (105.6 TB/day), smallest to
+ * largest — every size Cribl defines. Only Nano to XXLarge are self-service.
+ * 3XLarge to 6XLarge are enabled by Cribl on request, and 7XLarge and up (and
+ * XXLarge Plus) can only be set by Cribl operators. They are all listed so an
+ * engine Cribl provisioned at any size labels, orders and charts correctly, and
+ * every resize to one that is not self-service says up front that it may be
+ * rejected — see `access`.
  *
  * Two caveats worth knowing before trusting a resize:
  *
- *   - **The API identifiers are only confirmed for the middle of the range.**
- *     Cribl's docs name the sizes but do not publish the literal `tierSize`
- *     strings. `medium`, `large`, `xlarge` and `2xlarge` are the values this app
- *     has actually seen from the engines endpoint, and Nano and Micro are
- *     `3xsmall` and `2xsmall` (`apiId`), the values the Search Splitter app
- *     creates engines with. The rest are inferred, and
- *     `aliases` carries the plausible alternate spellings so a live engine
- *     reporting `xxlarge` or `x-small` still labels correctly instead of showing
- *     up as an extra unknown size. `canonicalTier` does that folding.
+ *   - **The API identifiers come from Cribl's source.** Cribl's docs name the
+ *     sizes but do not publish the literal `tierSize` strings; Cribl's size list
+ *     does. Nano and Micro are `3xsmall` and `2xsmall` on the wire (`apiId`),
+ *     kept as `nano` and `micro` here so runs already recorded under those ids
+ *     keep their size. `aliases` folds the other spellings onto one id, so a live
+ *     engine reporting `xxlarge` or `3xsmall` is not shown as an extra size.
+ *     `canonicalTier` does that folding.
  *   - **Not every size is enabled on every org.** A resize to a size the org is
  *     not entitled to is rejected by the control plane, so the UI offers the
  *     documented range and reports the rejection rather than pretending to know
@@ -36,6 +34,8 @@
  * actually has.
  */
 
+export type TierAccess = 'self' | 'sales' | 'operator';
+
 export interface TierDef {
   /** The `tierSize` value sent to and received from the API. */
   id: string;
@@ -43,7 +43,14 @@ export interface TierDef {
   label: string;
   /** Documented daily ingest capacity in GB, or null when not published. */
   dailyGb: number | null;
-  /** Needs a request to Cribl before the org can select it. */
+  /**
+   * Who can put an engine on this size. `self`: anyone allowed to resize, in the
+   * UI or the API. `sales`: the API accepts it, but Cribl enables it for an org
+   * on request (Cribl's docs say "Contact Sales"). `operator`: only Cribl's
+   * `cribl_operator` role can set it; a customer's resize or create is rejected.
+   */
+  access: TierAccess;
+  /** Not self-service — `access` is `sales` or `operator`. */
   byRequest: boolean;
   /** Other spellings that mean this same size, folded in by `canonicalTier`. */
   aliases: string[];
@@ -61,39 +68,40 @@ export interface TierDef {
   confirmed: boolean;
 }
 
+/**
+ * Every size Cribl defines, from Cribl's own size list (`LocalSearch.engineSizes.ts`
+ * in the Cribl source), which is also where the API ids come from. `dailyGb` is
+ * the limit each size is sold at, which billing follows. Cribl's public docs round
+ * 3XLarge to 6XLarge up to 15, 20, 25 and 30 TB/day.
+ */
 export const TIERS: TierDef[] = [
-  // The API spells Nano and Micro `3xsmall` and `2xsmall` — the values the
-  // Search Splitter app creates engines with.
-  { id: 'nano', label: 'Nano', dailyGb: 75, byRequest: false, aliases: ['3xsmall'], apiId: '3xsmall', confirmed: false },
-  { id: 'micro', label: 'Micro', dailyGb: 150, byRequest: false, aliases: ['2xsmall'], apiId: '2xsmall', confirmed: false },
-  {
-    id: 'xsmall',
-    label: 'XSmall',
-    dailyGb: 300,
-    byRequest: false,
-    aliases: ['x-small', 'xs', '1xsmall'],
-    confirmed: false,
-  },
-  { id: 'small', label: 'Small', dailyGb: 600, byRequest: false, aliases: [], confirmed: false },
-  { id: 'medium', label: 'Medium', dailyGb: 1200, byRequest: false, aliases: [], confirmed: true },
-  { id: 'large', label: 'Large', dailyGb: 2400, byRequest: false, aliases: [], confirmed: true },
-  { id: 'xlarge', label: 'XLarge', dailyGb: 4800, byRequest: false, aliases: ['1xlarge'], confirmed: true },
-  {
-    id: '2xlarge',
-    label: 'XXLarge',
-    dailyGb: 9600,
-    byRequest: false,
-    aliases: ['xxlarge'],
-    confirmed: true,
-  },
-  {
-    id: '3xlarge',
-    label: '3XLarge',
-    dailyGb: 14_000,
-    byRequest: true,
-    aliases: ['xxxlarge'],
-    confirmed: false,
-  },
+  { id: 'nano', label: 'Nano', dailyGb: 75, access: 'self', byRequest: false, aliases: ['3xsmall'], apiId: '3xsmall', confirmed: true },
+  { id: 'micro', label: 'Micro', dailyGb: 150, access: 'self', byRequest: false, aliases: ['2xsmall'], apiId: '2xsmall', confirmed: true },
+  { id: 'xsmall', label: 'XSmall', dailyGb: 300, access: 'self', byRequest: false, aliases: ['x-small', 'xs', '1xsmall'], confirmed: true },
+  { id: 'small', label: 'Small', dailyGb: 600, access: 'self', byRequest: false, aliases: [], confirmed: true },
+  { id: 'medium', label: 'Medium', dailyGb: 1200, access: 'self', byRequest: false, aliases: [], confirmed: true },
+  { id: 'large', label: 'Large', dailyGb: 2400, access: 'self', byRequest: false, aliases: [], confirmed: true },
+  { id: 'xlarge', label: 'XLarge', dailyGb: 4800, access: 'self', byRequest: false, aliases: ['1xlarge'], confirmed: true },
+  { id: '2xlarge', label: 'XXLarge', dailyGb: 9600, access: 'self', byRequest: false, aliases: ['xxlarge'], confirmed: true },
+  // Cache-sized rather than throughput-sized: the same ingest as XXLarge on more
+  // cores. Cribl keeps it off its ordinary ladder; it sits here so an engine on it
+  // labels and orders sensibly.
+  { id: '2xlarge-plus', label: 'XXLarge Plus', dailyGb: 9600, access: 'operator', byRequest: true, aliases: [], confirmed: true },
+  { id: '3xlarge', label: '3XLarge', dailyGb: 14_400, access: 'sales', byRequest: true, aliases: ['xxxlarge'], confirmed: true },
+  { id: '4xlarge', label: '4XLarge', dailyGb: 19_200, access: 'sales', byRequest: true, aliases: [], confirmed: true },
+  { id: '5xlarge', label: '5XLarge', dailyGb: 24_000, access: 'sales', byRequest: true, aliases: [], confirmed: true },
+  { id: '6xlarge', label: '6XLarge', dailyGb: 28_800, access: 'sales', byRequest: true, aliases: [], confirmed: true },
+  ...[33_600, 38_400, 43_200, 48_000, 52_800, 57_600, 62_400, 67_200, 72_000, 76_800, 81_600, 86_400, 91_200, 96_000, 100_800, 105_600].map(
+    (dailyGb, index): TierDef => ({
+      id: `${index + 7}xlarge`,
+      label: `${index + 7}XLarge`,
+      dailyGb,
+      access: 'operator',
+      byRequest: true,
+      aliases: [],
+      confirmed: true,
+    }),
+  ),
 ];
 
 /** Size ids, smallest to largest. */
@@ -172,7 +180,13 @@ export function describeTier(tier: string): string {
       : def.dailyGb < 1000
         ? ` · ${def.dailyGb.toLocaleString()} GB/day`
         : ` · ${(def.dailyGb / 1000).toLocaleString()} TB/day`;
-  return `${def.label}${capacity}${def.byRequest ? ' · by request' : ''}`;
+  return `${def.label}${capacity}${accessNote(def)}`;
+}
+
+/** " · by request" or " · Cribl operators only" for sizes that are not self-service. */
+export function accessNote(def: Pick<TierDef, 'access'> | null): string {
+  if (!def || def.access === 'self') return '';
+  return def.access === 'sales' ? ' · by request' : ' · Cribl operators only';
 }
 
 export function tierIndex(tier: string): number {
@@ -224,8 +238,20 @@ const TIER_COLORS: Record<string, string> = {
   large: 'var(--chart-6)',
   xlarge: 'var(--chart-7)',
   '2xlarge': 'var(--chart-8)',
-  '3xlarge': 'var(--chart-9)',
 };
+
+/**
+ * The self-service sizes keep their own validated steps: they are the ones most
+ * often compared with each other. Everything larger shares the last interval of
+ * the ramp, mixed from step 8 to step 9 in size order, so each still has its own
+ * colour, the ramp stays monotonic, and dark mode follows because the mix is of
+ * the same custom properties.
+ */
+const LARGE_TIERS = TIERS.map((tier) => tier.id).filter((id) => !(id in TIER_COLORS));
+LARGE_TIERS.forEach((id, index) => {
+  const share = Math.round(((index + 1) / LARGE_TIERS.length) * 100);
+  TIER_COLORS[id] = share === 100 ? 'var(--chart-9)' : `color-mix(in oklch, var(--chart-9) ${share}%, var(--chart-8))`;
+});
 
 export function tierColor(tier: string): string {
   // A separate hue, not a ramp step: federated is a different kind of target,

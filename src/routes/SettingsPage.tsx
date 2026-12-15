@@ -8,7 +8,7 @@ import {
   type LabConfig,
 } from '../api/appSettings';
 import { P95_MIN_SAMPLES } from '../api/stats';
-import { ENGINE_TIERS, describeTier, labelTier, tierDef } from '../api/tiers';
+import { ENGINE_TIERS, describeTier, labelTier } from '../api/tiers';
 import {
   MAX_SPAN_COUNT,
   MAX_WINDOWS,
@@ -342,7 +342,6 @@ export default function SettingsPage() {
       <label>Engine sizes to test</label>
       <div className={s.tierGrid}>
         {ENGINE_TIERS.map((tier) => {
-          const def = tierDef(tier);
           const picked = config.sweepTiers.includes(tier);
           return (
             <label key={tier} className={s.tierItem}>
@@ -360,7 +359,6 @@ export default function SettingsPage() {
               />
               <span>
                 {labelTier(tier)} <span className={s.tierNote}>{describeTier(tier)}</span>
-                {def?.byRequest && <span className={s.tierNote}> · by request</span>}
               </span>
             </label>
           );

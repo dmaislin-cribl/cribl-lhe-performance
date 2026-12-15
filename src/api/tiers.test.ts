@@ -14,32 +14,18 @@ import {
 } from './tiers';
 
 describe('the tier table', () => {
-  it('offers every size an operator can actually resize into', () => {
-    expect(ENGINE_TIERS).toEqual([
-      'nano',
-      'micro',
-      'xsmall',
-      'small',
-      'medium',
-      'large',
-      'xlarge',
-      '2xlarge',
-      '3xlarge',
-    ]);
+  it('lists every size Cribl defines, Nano to 22XLarge', () => {
+    expect(ENGINE_TIERS.slice(0, 8)).toEqual(['nano', 'micro', 'xsmall', 'small', 'medium', 'large', 'xlarge', '2xlarge']);
+    expect(ENGINE_TIERS).toContain('2xlarge-plus');
+    for (let n = 3; n <= 22; n += 1) expect(ENGINE_TIERS).toContain(`${n}xlarge`);
+    expect(ENGINE_TIERS[ENGINE_TIERS.length - 1]).toBe('22xlarge');
+    expect(ENGINE_TIERS).toHaveLength(29);
   });
 
-  it('leaves out the sizes only Cribl support can grant', () => {
-    // Offering them would put a step in the sweep plan that is certain to be
-    // rejected mid-series, after the smaller sizes were already measured.
-    for (const id of ['4xlarge', '5xlarge', '6xlarge']) {
-      expect(ENGINE_TIERS).not.toContain(id);
-      expect(tierDef(id)).toBeNull();
-    }
-  });
-
-  it('is ordered smallest to largest by documented capacity', () => {
+  it('is ordered smallest to largest by sold capacity', () => {
     const capacities = TIERS.map((tier) => tier.dailyGb ?? Infinity);
     expect(capacities).toEqual([...capacities].sort((a, b) => a - b));
+    expect(tierDef('22xlarge')?.dailyGb).toBe(105_600);
   });
 
   it('includes the default comparison baseline', () => {
@@ -49,16 +35,24 @@ describe('the tier table', () => {
   it('gives every size a distinct chart step, so color follows size not rank', () => {
     const colors = ENGINE_TIERS.map(tierColor);
     expect(new Set(colors).size).toBe(ENGINE_TIERS.length);
+    // The self-service sizes keep their validated steps.
+    expect(tierColor('nano')).toBe('var(--chart-1)');
+    expect(tierColor('2xlarge')).toBe('var(--chart-8)');
+    expect(tierColor('22xlarge')).toBe('var(--chart-9)');
   });
 
-  it('marks only the sizes actually observed from the API as confirmed', () => {
-    const confirmed = TIERS.filter((tier) => tier.confirmed).map((tier) => tier.id);
-    expect(confirmed).toEqual(['medium', 'large', 'xlarge', '2xlarge']);
+  it('says who can set each size', () => {
+    const byAccess = (access: string) => TIERS.filter((tier) => tier.access === access).map((tier) => tier.id);
+    expect(byAccess('self')).toEqual(['nano', 'micro', 'xsmall', 'small', 'medium', 'large', 'xlarge', '2xlarge']);
+    expect(byAccess('sales')).toEqual(['3xlarge', '4xlarge', '5xlarge', '6xlarge']);
+    expect(byAccess('operator')).toContain('7xlarge');
+    expect(byAccess('operator')).toContain('22xlarge');
+    expect(byAccess('operator')).toContain('2xlarge-plus');
+    for (const tier of TIERS) expect(tier.byRequest).toBe(tier.access !== 'self');
   });
 
-  it('marks the size that needs a request to Cribl', () => {
-    const byRequest = TIERS.filter((tier) => tier.byRequest).map((tier) => tier.id);
-    expect(byRequest).toEqual(['3xlarge']);
+  it('takes every API id from Cribl\'s own size list', () => {
+    expect(TIERS.every((tier) => tier.confirmed)).toBe(true);
   });
 });
 
@@ -74,7 +68,7 @@ describe('canonicalTier', () => {
   });
 
   it('returns an unknown value unchanged rather than guessing a match', () => {
-    expect(canonicalTier('9xlarge')).toBe('9xlarge');
+    expect(canonicalTier('42xlarge')).toBe('42xlarge');
   });
 });
 
@@ -85,14 +79,15 @@ describe('labelTier and describeTier', () => {
   });
 
   it('falls back to the raw value for an unrecognised size', () => {
-    expect(labelTier('9xlarge')).toBe('9xlarge');
-    expect(describeTier('9xlarge')).toBe('9xlarge');
-    expect(tierDef('9xlarge')).toBeNull();
+    expect(labelTier('42xlarge')).toBe('42xlarge');
+    expect(describeTier('42xlarge')).toBe('42xlarge');
+    expect(tierDef('42xlarge')).toBeNull();
   });
 
   it('adds capacity, and flags the sizes Cribl has to enable', () => {
     expect(describeTier('large')).toBe('Large · 2.4 TB/day');
     expect(describeTier('3xlarge')).toContain('by request');
+    expect(describeTier('10xlarge')).toBe('10XLarge · 48 TB/day · Cribl operators only');
   });
 
   it('writes sub-terabyte capacity in GB, since 0.075 TB/day is unreadable', () => {
@@ -110,8 +105,8 @@ describe('tierIndex', () => {
 
   it('sorts an unknown size last, never below Small', () => {
     // After Federated too, which takes ENGINE_TIERS.length.
-    expect(tierIndex('9xlarge')).toBe(ENGINE_TIERS.length + 1);
-    expect(tierIndex('9xlarge')).toBeGreaterThan(tierIndex('3xlarge'));
+    expect(tierIndex('42xlarge')).toBe(ENGINE_TIERS.length + 1);
+    expect(tierIndex('42xlarge')).toBeGreaterThan(tierIndex('22xlarge'));
   });
 });
 
@@ -122,7 +117,7 @@ describe('mergeDiscoveredTiers', () => {
   });
 
   it('appends a size this app has never heard of, so the list is a floor', () => {
-    expect(mergeDiscoveredTiers(['12xlarge'])).toEqual([...ENGINE_TIERS, '12xlarge']);
+    expect(mergeDiscoveredTiers(['42xlarge'])).toEqual([...ENGINE_TIERS, '42xlarge']);
   });
 
   it('does not append an aliased size as a duplicate', () => {
@@ -130,7 +125,7 @@ describe('mergeDiscoveredTiers', () => {
   });
 
   it('reports one unknown size once, however often the API repeats it', () => {
-    expect(mergeDiscoveredTiers(['12xlarge', '12XLARGE', ''])).toEqual([...ENGINE_TIERS, '12xlarge']);
+    expect(mergeDiscoveredTiers(['42xlarge', '42XLARGE', ''])).toEqual([...ENGINE_TIERS, '42xlarge']);
   });
 });
 
