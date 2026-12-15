@@ -23,7 +23,7 @@ jobs:
       # be read in a step's `if:` directly.
       HAS_VALIDATION_WORKSPACE: ${{ secrets.CRIBL_RELEASE_VALIDATION_BASE_URL != '' }}
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
       - name: Verify tag matches package version
         run: |
           set -euo pipefail
