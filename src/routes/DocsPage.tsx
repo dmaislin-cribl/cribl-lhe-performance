@@ -23,6 +23,15 @@ import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { MAX_RUNS } from '../api/appSettings';
 import { MIN_COMPARE_SAMPLES, NOISY_CV, REPORTED_PERCENTILES, quantileMinSamples } from '../api/perfStats';
+import {
+  CHUNK_HOURS,
+  CREATE_SIZES,
+  ENGINE_READY_TIMEOUT_MS,
+  MAX_CHUNKS,
+  MAX_CONCURRENCY,
+  MAX_COPIES,
+  SETTLE_DEADLINE_MS,
+} from '../api/lakeCopy';
 import { MAX_SELECTED } from '../api/searches';
 import { P95_MIN_SAMPLES } from '../api/stats';
 import { TIERS, describeTier } from '../api/tiers';
@@ -41,6 +50,7 @@ const SECTIONS: Section[] = [
   { id: 'repetitions', title: 'Repetitions and the statistics they buy' },
   { id: 'sizes', title: 'Engine sizes and sweeps' },
   { id: 'federated', title: 'Federated search' },
+  { id: 'copy', title: 'Copy Lake to Lakehouse' },
   { id: 'results', title: 'Seeing what a search returned' },
   { id: 'sessions', title: 'Sessions and reading results' },
   { id: 'analysis', title: 'Analysis: is the difference real?' },
@@ -379,6 +389,92 @@ export default function DocsPage() {
             head-to-head. If the two copies matched different numbers of events, both views say
             so, because then the two searches did different work and the timings aren&rsquo;t a
             like-for-like comparison.
+          </li>
+        </ul>
+      </section>
+
+      <section className={s.block} id="copy">
+        <h2>Copy Lake to Lakehouse</h2>
+        <p>
+          Lake and Lakehouse can only be compared fairly when both hold the same events. The{' '}
+          <Link to="/copy">Copy Lake to Lakehouse</Link> page puts them there: it copies the results
+          of a search over Cribl Lake (or any federated dataset) into a Lakehouse dataset, then
+          checks the copy by counting both sides.
+        </p>
+        <ol>
+          <li>
+            <b>What to copy.</b> Pick the source dataset and, if you like, add filters to the
+            search. Choose the range in UTC and a chunk size ({CHUNK_HOURS.map((h) => (h === 24 ? '1 day' : `${h} h`)).join(', ')}).
+            The range is copied one chunk per search, at most {MAX_CHUNKS} chunks, up to{' '}
+            {MAX_CONCURRENCY} at a time.
+          </li>
+          <li>
+            <b>Where to copy it.</b> An existing Lakehouse dataset, or a new one. A new dataset goes
+            on an existing engine or on a new one, at any size customers can create:{' '}
+            {CREATE_SIZES.map((size) => size.label).join(', ')}.
+          </li>
+          <li>
+            <b>Confirm.</b> The dialog lists every billable step before anything happens: the
+            engine, the dataset, and the number of export searches.
+          </li>
+          <li>
+            <b>Pair.</b> When the copy is checked, <b>Add as paired test searches</b> saves the
+            source search and the same search pointed at the copy, set as each other&rsquo;s
+            counterpart. Time the Lake one as a federated test and the Lakehouse one as a Lakehouse
+            test, then read them together in <Link to="/analysis">Analysis</Link>.
+          </li>
+        </ol>
+        <h3>How the copy works</h3>
+        <ul>
+          <li>
+            Each chunk runs the source search with <code>| export to search &lt;dataset&gt;</code>{' '}
+            appended, without <code>tee</code>. With <code>tee=true</code> Cribl caps a Lakehouse
+            export at the results limit, and the copy would come up short without saying so.
+          </li>
+          <li>
+            No fields are added to the copied events, so the Lakehouse copy has the same columns as
+            the Lake data it is compared with.
+          </li>
+          <li>
+            A new engine is waited for until it reports ready, for up to{' '}
+            {ENGINE_READY_TIMEOUT_MS / 60_000} minutes. The app never resizes or deletes the engines
+            it creates. Engines are billed by size, so delete one in Cribl when you are done.
+          </li>
+          <li>
+            Afterwards the app counts the source search and the Lakehouse dataset over the same
+            range. Lakehouse ingest takes a moment, so the Lakehouse side is counted until two
+            readings agree, for up to {SETTLE_DEADLINE_MS / 60_000} minutes. If the totals differ,
+            each chunk is counted on both sides and the ones that differ are marked.
+          </li>
+          <li>
+            When copying into an existing dataset, the events it already held over the range are
+            counted first and left out of the check.
+          </li>
+        </ul>
+        <h3>Stopping, resuming and retrying</h3>
+        <p>
+          A copy runs in the page, so leaving the page stops it. Its progress is saved, and{' '}
+          <b>Resume</b> carries on with the chunks not yet copied. A chunk that failed or was
+          stopped part-way may already have written some events, so it is never retried on its own.{' '}
+          <b>Retry failed chunks</b> runs those again, and the check then shows any events written
+          twice. If counts differ because ingest was still catching up, press <b>Check again</b>. The
+          app keeps the last {MAX_COPIES} copies; <b>Remove record</b> forgets one without touching
+          its dataset or engine.
+        </p>
+        <h3>Keeping the comparison fair</h3>
+        <ul>
+          <li>
+            The copy is a snapshot. Lake keeps receiving data and the copy does not, so time windows
+            must fall inside the copied range. The copy card warns when one of your windows does not.
+          </li>
+          <li>
+            Copy raw events. A search that aggregates copies the summary rows, which is a different
+            dataset from the one Lake holds.
+          </li>
+          <li>
+            Permissions: creating an engine or dataset needs a role allowed to create them, and{' '}
+            <code>export to search</code> needs the Search permission to export to a Lakehouse
+            dataset. A refused step says so in the copy&rsquo;s log.
           </li>
         </ul>
       </section>

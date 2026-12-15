@@ -33,6 +33,11 @@ const items: NavItem[] = [
     label: 'Analysis', to: '/analysis',
     icon: <svg {...ICON_PROPS}><rect x="4" y="9" width="6" height="7" /><line x1="7" y1="4" x2="7" y2="9" /><line x1="7" y1="16" x2="7" y2="21" /><rect x="14" y="6" width="6" height="9" /><line x1="17" y1="3" x2="17" y2="6" /><line x1="17" y1="15" x2="17" y2="20" /></svg>,
   },
+  {
+    // Two stacked cylinders with an arrow: data copied from one store to another.
+    label: 'Copy Lake to Lakehouse', to: '/copy',
+    icon: <svg {...ICON_PROPS}><ellipse cx="7" cy="6" rx="4" ry="2" /><path d="M3 6v8c0 1.1 1.8 2 4 2s4-.9 4-2V6" /><ellipse cx="17" cy="10" rx="4" ry="2" /><path d="M13 10v8c0 1.1 1.8 2 4 2s4-.9 4-2v-8" /><path d="M10 20h3" /></svg>,
+  },
 ];
 
 /**

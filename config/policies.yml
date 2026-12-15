@@ -6,12 +6,20 @@ policies:
     actions: ['GET', 'POST']
   - object: '/m/:gid/search/jobs/*'
     actions: ['GET', 'DELETE']
-  # Lakehouse Engine inventory and explicit resize control.
+  # Lakehouse Engine inventory and explicit resize control. POST creates an
+  # engine, only from Copy Lake to Lakehouse when the user picks "On a new
+  # engine" and confirms. The app never deletes an engine.
   - object: '/m/:gid/search/local_search/engines'
-    actions: ['GET']
+    actions: ['GET', 'POST']
   - object: '/m/:gid/search/local_search/engines/*'
     actions: ['PATCH']
-  # Dataset catalog, read-only: sorts saved searches into Lakehouse and federated
-  # before a run, so each target only times the searches it can affect.
+  # Dataset catalog: sorts saved searches into Lakehouse and federated before a
+  # run, so each target only times the searches it can affect. POST creates a
+  # Lakehouse dataset, only from Copy Lake to Lakehouse after the user confirms.
+  # The app never edits or deletes a dataset.
   - object: '/m/:gid/search/datasets'
+    actions: ['GET', 'POST']
+  # Search runtime permission Cribl checks before `export to search <dataset>`,
+  # which Copy Lake to Lakehouse appends to the source search.
+  - object: '/m/:gid/search/srr/exportToSearchEngine'
     actions: ['GET']

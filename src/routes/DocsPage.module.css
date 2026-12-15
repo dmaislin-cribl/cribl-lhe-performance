@@ -56,3 +56,5 @@
   color: var(--cds-color-fg-muted); border-top: 1px solid var(--cds-color-border-subtle);
 }
 .footer code { background: var(--cds-color-bg-muted); padding: 1px 5px; border-radius: var(--cds-radius-sm); }
+
+.block h3 { font-size: 14px; margin: 18px 0 6px; }

@@ -154,3 +154,14 @@ describe('federated target', () => {
     expect(mergeDiscoveredTiers([FEDERATED])).not.toContain(FEDERATED);
   });
 });
+
+describe('API spelling of the smallest sizes', () => {
+  it('sends Nano and Micro as 3xsmall and 2xsmall, and reads them back as the same sizes', async () => {
+    const { apiTierSize, canonicalTier } = await import('./tiers');
+    expect(apiTierSize('nano')).toBe('3xsmall');
+    expect(apiTierSize('micro')).toBe('2xsmall');
+    expect(apiTierSize('medium')).toBe('medium');
+    expect(canonicalTier('3xsmall')).toBe('nano');
+    expect(canonicalTier('2xsmall')).toBe('micro');
+  });
+});
