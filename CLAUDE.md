@@ -10,6 +10,14 @@ engine and dataset if asked — so both sides hold the same events.
 *Lake vs Lakehouse* (`src/api/headToHead.ts`, `/lake-vs-lakehouse`) then
 times the pair head to head, interleaved, on the same windows.
 
+The app opens on *Get started* (`src/routes/HomePage.tsx`, `/`): workflow
+cards, a readiness checklist (`src/api/home.ts`) and recent sessions. The
+workbench (`src/App.tsx`) lives at `/workbench`. A guided tour
+(`src/api/tour.ts`, `src/components/Tour.tsx`) highlights `data-tour="…"`
+elements; `src/api/tour.test.ts` fails if a step's target disappears, so
+keep the attribute when you move one. Every page opens with
+`PageHeader` (title, short lead, Help link to a `/docs#<id>` section).
+
 A Cribl Search App (Vite + React + TypeScript) that runs inside
 Cribl Search as a sandboxed iframe. Ship target: Cribl Cloud.
 Local dev via `npm run dev`; package for upload with

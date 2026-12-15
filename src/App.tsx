@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { apiUrl } from './api/cribl';
 import { parseResultsPayload, runTimedQuery, searchBase } from './api/perfRun';
 import { recordTimedRun } from './api/recordRun';
+import PageHeader from './components/PageHeader';
 import { formatBounds, resolveWindows, type WindowDef } from './api/windows';
 import { P95_MIN_SAMPLES, countsAgree, formatSec, summarizeSamples } from './api/stats';
 import {
@@ -261,11 +262,21 @@ export default function App() {
     [chosen, placements],
   );
 
+  // `?mode=` from a Get started card picks the test type on arrival.
+  const [modeParam] = useState(() => new URLSearchParams(window.location.search).get('mode'));
   useEffect(() => {
-    void loadConfig().then(setConfig);
+    void loadConfig().then((stored) => {
+      if ((modeParam === 'lakehouse' || modeParam === 'federated') && stored.testMode !== modeParam) {
+        const next: LabConfig = { ...stored, testMode: modeParam };
+        void saveConfig(next);
+        setConfig(next);
+      } else {
+        setConfig(stored);
+      }
+    });
     void loadRunLog().then(setLog);
     void loadLibrary().then(setLibrary);
-  }, []);
+  }, [modeParam]);
 
   /**
    * Engine inventory. Also the only way to see a resize land: the control plane
@@ -470,7 +481,7 @@ export default function App() {
     const text = `${provenanceBlock({ ...log, runs: shownRuns }, { view: scope })}\n${runsToCsv(shownRuns)}`;
     const ok = await copyToClipboard(text);
     if (ok) setMessage(`Copied ${shownRuns.length} runs (${scope}) as CSV to the clipboard.`);
-    else setError('The clipboard is unavailable here. Use Compare tiers, or re-try after clicking the page.');
+    else setError('The clipboard is unavailable here. Use Compare sizes, or re-try after clicking the page.');
   }, [log, shownRuns, runFilter, sessionFilters]);
 
   /** One search. Records the outcome either way — a failure is data too. */
@@ -1022,22 +1033,12 @@ export default function App() {
 
   return (
     <div className={s.page}>
-      <header className={s.header}>
-        <div>
-          <div className={s.eyebrow}>
-            CRIBL SEARCH / PERFORMANCE TESTING
-            <span className={s.version} title={`app id: ${__APP_ID__}`}>
-              v{__APP_VERSION__}
-            </span>
-          </div>
-          <h1>{__APP_DISPLAY_NAME__}</h1>
-          <p>
-            Measures <b>how long each search takes, start to finish</b>, using the server&rsquo;s own
-            clock rather than a browser stopwatch. Each time is split into waiting in the queue and
-            execution. Every search runs several times so a single slow run cannot be mistaken for
-            the real figure.
-          </p>
-        </div>
+      <PageHeader
+        title="Workbench"
+        eyebrow="Measure · saved searches"
+        help="start"
+        actions={
+          <>
         {federatedMode ? (
           <div className={s.engineBadge}>
             <span className={`${s.dot} ${s.ready}`} />
@@ -1057,11 +1058,17 @@ export default function App() {
           </button>
         </div>
         )}
-      </header>
+          </>
+        }
+      >
+        Time up to {MAX_SELECTED} saved searches over your configured time windows, on one or more Lakehouse engine
+        sizes or on federated search. Every time comes from the server&rsquo;s clock, and each search runs several
+        times after a warm-up, so one slow run can&rsquo;t pass for the real figure.
+      </PageHeader>
 
       {/* Two different tests, chosen first, because everything below depends on
           it: which searches run, whether an engine is involved, what is recorded. */}
-      <div className={s.modeBar} role="radiogroup" aria-label="What to test">
+      <div className={s.modeBar} role="radiogroup" aria-label="What to test" data-tour="workbench-mode">
         {(
           [
             ['lakehouse', 'Lakehouse engine sizes', 'Searches over Lakehouse datasets, timed on one or more engine sizes.'],
@@ -1162,7 +1169,7 @@ export default function App() {
           Manage searches
         </Link>
         <Link className={s.linkButtonPlain} to="/compare">
-          Compare tiers
+          Compare sizes
         </Link>
         <Link className={s.linkButtonPlain} to="/analysis">
           Analysis
@@ -1725,7 +1732,7 @@ export default function App() {
               </select>
             )}
             <Link to="/sessions">Sessions</Link>
-            <Link to="/compare">Compare tiers</Link>
+            <Link to="/compare">Compare sizes</Link>
             <button onClick={() => void copyRuns()} disabled={!shownRuns.length}>
               {runFilter ? 'Copy these runs (CSV)' : 'Copy all runs (CSV)'}
             </button>
@@ -2017,7 +2024,7 @@ export default function App() {
             <h2 id="clear-title">Clear run history?</h2>
             <p>
               This deletes all {runs.length} recorded runs, including every tier already measured, and
-              cannot be undone. Your saved searches are kept. Export from <b>Compare tiers</b> first if
+              cannot be undone. Your saved searches are kept. Export from <b>Compare sizes</b> first if
               the results still matter.
             </p>
             <div className={s.modalActions}>

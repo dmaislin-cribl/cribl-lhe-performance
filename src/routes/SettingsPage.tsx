@@ -20,6 +20,7 @@ import {
   type SpanUnit,
   type WindowDef,
 } from '../api/windows';
+import PageHeader from '../components/PageHeader';
 import StatusBanner from '../components/StatusBanner';
 import s from './SettingsPage.module.css';
 
@@ -106,13 +107,11 @@ export default function SettingsPage() {
 
   return (
     <div className={s.page}>
-      <h1>Lab configuration</h1>
-      <p className={s.intro}>
-        Parameters are stored in the app-scoped KV store and reused by the test workbench. Changing
-        them does not alter runs already recorded — the run log keeps the dataset, search group and
-        query each of its runs was measured under. The searches themselves live in{' '}
-        <Link to="/searches">Test searches</Link>, not here.
-      </p>
+      <PageHeader title="Settings" eyebrow="Setup" help="start">
+        Where the workbench runs and what it measures by default: search group, time windows and
+        repetitions. Changing these never alters runs already recorded. The searches themselves live in{' '}
+        <Link to="/searches">Test searches</Link>.
+      </PageHeader>
 
       {saved && <StatusBanner kind="info">Configuration saved</StatusBanner>}
       {error && <StatusBanner kind="error">{error}</StatusBanner>}

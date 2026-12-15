@@ -19,8 +19,10 @@
  * clickable and does nothing is worse than an address the reader can copy.
  */
 
-import { useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import PageHeader from '../components/PageHeader';
+import { useTour } from '../components/Tour';
 import { MAX_RUNS } from '../api/appSettings';
 import { MIN_COMPARE_SAMPLES, NOISY_CV, REPORTED_PERCENTILES, quantileMinSamples } from '../api/perfStats';
 import {
@@ -32,7 +34,7 @@ import {
   MAX_COPIES,
   SETTLE_DEADLINE_MS,
 } from '../api/lakeCopy';
-import { ALPHA, RANGE_PRESETS, RUNS_PER_SIDE } from '../api/headToHead';
+import { ALPHA, QUERY_TEMPLATES, RANGE_PRESETS, RUNS_PER_SIDE } from '../api/headToHead';
 import { MAX_SELECTED } from '../api/searches';
 import { P95_MIN_SAMPLES } from '../api/stats';
 import { TIERS, describeTier } from '../api/tiers';
@@ -45,6 +47,9 @@ interface Section {
 }
 
 const SECTIONS: Section[] = [
+  { id: 'quickstart', title: 'Quick start' },
+  { id: 'tutorial-h2h', title: 'Tutorial: Lake vs Lakehouse' },
+  { id: 'tutorial-sizing', title: 'Tutorial: size an engine' },
   { id: 'what', title: 'What this measures' },
   { id: 'start', title: 'Running your first test' },
   { id: 'windows', title: 'Time windows' },
@@ -59,6 +64,7 @@ const SECTIONS: Section[] = [
   { id: 'defensible', title: 'Before you show a customer' },
   { id: 'limits', title: 'What this app will not tell you' },
   { id: 'trouble', title: 'Troubleshooting' },
+  { id: 'glossary', title: 'Glossary' },
 ];
 
 export default function DocsPage() {
@@ -71,33 +77,134 @@ export default function DocsPage() {
       })),
     [],
   );
+  const tour = useTour();
+  const { hash } = useLocation();
+
+  // A Help link from another page lands here as /docs#<id>. The router changes
+  // the URL but does not scroll, so do it once the section is in the DOM.
+  useEffect(() => {
+    const id = hash.replace(/^#/, '');
+    if (!id) {
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    const target = document.getElementById(decodeURIComponent(id));
+    target?.scrollIntoView({ block: 'start' });
+  }, [hash]);
 
   return (
     <div className={s.page}>
-      <div className={s.head}>
-        <div>
-          <h1>How Cribl Performance Testing works</h1>
-          <p className={s.intro}>
-            Cribl Performance Testing runs the same saved searches over a fixed set of time
-            windows, repeatedly, and reports how long each one took. It runs two kinds of test:
-            Lakehouse searches on one or more engine sizes, and federated searches over data that
-            stays in S3, Azure Blob, GCS, Cribl Lake and other remote stores. Every figure carries
-            enough provenance to survive being pasted into a customer deck. This page is the reasoning behind the readouts. Every threshold quoted below is
-            read from the code that enforces it, so it cannot drift out of date.
-          </p>
-        </div>
-        <Link className={s.back} to="/">
-          Back to the workbench
-        </Link>
-      </div>
+      <PageHeader title="Documentation" eyebrow="Help" actions={
+          <button type="button" className={s.back} onClick={tour.start}>
+            Take the tour
+          </button>
+        }>
+        How to run a defensible performance test in Cribl Search, and the reasoning behind every
+        readout. Start with the quick start or a tutorial; every threshold quoted below is read from the
+        code that enforces it, so it cannot drift out of date.
+      </PageHeader>
 
-      <nav className={s.toc} aria-label="On this page">
+      <nav className={s.toc} aria-label="On this page" data-tour="docs-toc">
         {SECTIONS.map((section) => (
           <a key={section.id} href={`#${section.id}`}>
             {section.title}
           </a>
         ))}
       </nav>
+
+      <section className={s.block} id="quickstart">
+        <h2>Quick start</h2>
+        <p>
+          The app answers two questions: <b>how much faster is Lakehouse than Lake for my searches</b>,
+          and <b>which Lakehouse engine size do I need</b>. The <Link to="/">Get started</Link> page
+          checks your workspace is ready for both and links to each workflow. The sidebar is in the
+          order you use it:
+        </p>
+        <ul>
+          <li>
+            <b>Measure</b> — <Link to="/lake-vs-lakehouse">Lake vs Lakehouse</Link> (one query, two
+            datasets, interleaved), <Link to="/copy">Copy Lake to Lakehouse</Link> (put the same events in
+            both first) and the <Link to="/workbench">Workbench</Link> (saved searches over fixed windows,
+            on one or many engine sizes, or federated).
+          </li>
+          <li>
+            <b>Results</b> — <Link to="/sessions">Sessions</Link> (every run, by named session),{' '}
+            <Link to="/compare">Compare sizes</Link> (one search across sizes) and{' '}
+            <Link to="/analysis">Analysis</Link> (is a difference real?).
+          </li>
+          <li>
+            <b>Setup</b> — <Link to="/searches">Test searches</Link> and <Link to="/settings">Settings</Link>.
+          </li>
+        </ul>
+        <p>
+          New here? <button type="button" className={s.inlineButton} onClick={tour.start}>Take the tour</button>{' '}
+          — it walks through each page in about a minute — then follow one of the tutorials below.
+          Every page has a <b>Help</b> link at the top right that opens the matching section here.
+        </p>
+      </section>
+
+      <section className={s.block} id="tutorial-h2h">
+        <h2>Tutorial: Lake vs Lakehouse</h2>
+        <p>Goal: a defensible &ldquo;Lakehouse is N× faster&rdquo; for one query, on identical data.</p>
+        <ol>
+          <li>
+            <b>Copy the data.</b> Open <Link to="/copy">Copy Lake to Lakehouse</Link>. Pick the Lake
+            dataset, keep the query as <code>dataset=&quot;…&quot;</code> or narrow it, choose a range
+            (a few hours is plenty), and a Lakehouse dataset — new or existing. Start the copy and wait
+            for both counts to match.
+          </li>
+          <li>
+            <b>Open the comparison.</b> On the finished copy card, choose <i>Compare Lake vs Lakehouse</i>.
+            The datasets and the copied range are filled in for you.
+          </li>
+          <li>
+            <b>Type the query.</b> Pick a template — <i>Count events</i> is a good first run — or type
+            your customer&rsquo;s query without the <code>dataset=</code> term.
+          </li>
+          <li>
+            <b>Run.</b> Confirm the dialog. {RUNS_PER_SIDE} timed runs per side alternate Lake and
+            Lakehouse, so neither gets the quieter moment. Progress shows as it goes.
+          </li>
+          <li>
+            <b>Read the verdict.</b> The sentence under the results says whether the difference is
+            significant and how large it is. Check that both sides returned the same events, then copy
+            the Markdown table into your notes or deck.
+          </li>
+        </ol>
+        <p className={s.note}>
+          Already have the same data in both places? Skip step 1 and pick the datasets and range on{' '}
+          <Link to="/lake-vs-lakehouse">Lake vs Lakehouse</Link> directly.
+        </p>
+      </section>
+
+      <section className={s.block} id="tutorial-sizing">
+        <h2>Tutorial: size an engine</h2>
+        <p>Goal: the smallest Lakehouse engine size that meets a latency target for a set of searches.</p>
+        <ol>
+          <li>
+            <b>Write the test cases.</b> In <Link to="/searches">Test searches</Link>, add the searches
+            that matter — the whole KQL with <code>dataset=</code>, no time range. Tick up to {MAX_SELECTED}.
+          </li>
+          <li>
+            <b>Check the windows.</b> <Link to="/settings">Settings</Link> holds the time windows each
+            search runs over and the repetitions per window. The defaults are a reasonable start.
+          </li>
+          <li>
+            <b>Sweep the sizes.</b> On the <Link to="/workbench">Workbench</Link>, choose Lakehouse, name
+            the session, tick the sizes to sweep and run. The app resizes the engine between sizes, waits
+            for it, then times every search on every window.
+          </li>
+          <li>
+            <b>Compare.</b> <Link to="/compare">Compare sizes</Link> shows each search&rsquo;s median per
+            size and the speedup over a baseline. <Link to="/analysis">Analysis</Link> tells you whether
+            two sizes really differ, or whether the gap is noise.
+          </li>
+          <li>
+            <b>Pick the knee.</b> The right size is usually where the next size up stops buying a
+            significant speedup. Restore the engine to its original size when you are done.
+          </li>
+        </ol>
+      </section>
 
       <section className={s.block} id="what">
         <h2>What this measures</h2>
@@ -147,7 +254,7 @@ export default function DocsPage() {
           </li>
           <li>
             <b>
-              <Link to="/">Overview</Link>
+              <Link to="/workbench">Workbench</Link>
             </b>{' '}
             — name the session before you press run. A name is what makes a result citable later:{' '}
             <i>“before index tuning”</i> against <i>“after”</i> beats two timestamps.
@@ -521,7 +628,8 @@ export default function DocsPage() {
           </li>
           <li>
             <b>Query.</b> Typed once, without the <code>dataset=</code> term or a time range. The page
-            runs it as <code>dataset=&quot;…&quot; | your query</code> on each side.
+            runs it as <code>dataset=&quot;…&quot; | your query</code> on each side. The template
+            buttons fill in a starting point — {QUERY_TEMPLATES.map((template) => template.label).join(', ')}.
           </li>
           <li>
             <b>Run.</b> {RUNS_PER_SIDE} timed runs per side, after one warm-up each that no statistic
@@ -530,7 +638,12 @@ export default function DocsPage() {
             page stops it too. Completed runs are kept.
           </li>
         </ol>
-        <p>Results, for the session you pick:</p>
+        <p>
+          Results, for the session you pick, open with a <b>verdict</b> — a headline (&ldquo;Lakehouse 5.8×
+          faster&rdquo;, &ldquo;No clear difference&rdquo; or &ldquo;Not conclusive yet&rdquo;) and one sentence in plain
+          time you can read to a customer — and a <b>strip chart</b> with one dot per timed run and a bar at
+          each median, so a single slow run is visible rather than hidden in an average. Then the table:
+        </p>
         <ul>
           <li>
             <b>Speedup</b> — the Lake median over the Lakehouse median. 6× means the Lakehouse search
@@ -554,7 +667,7 @@ export default function DocsPage() {
           </li>
         </ul>
         <p>
-          The runs go into the run log under the session name, so Sessions, Compare tiers and Analysis
+          The runs go into the run log under the session name, so Sessions, Compare sizes and Analysis
           show them as well. The page does not add searches to Test searches. Copy the table as
           Markdown or CSV from the results card.
         </p>
@@ -731,6 +844,36 @@ export default function DocsPage() {
             ingested, another workload on the engine, or a cache that warmed mid-series all show up
             as spread rather than as a shifted median.
           </dd>
+        </dl>
+      </section>
+
+      <section className={s.block} id="glossary">
+        <h2>Glossary</h2>
+        <dl className={s.faq}>
+          <dt>Lake (federated) search</dt>
+          <dd>A search that reads data where it lies — Cribl Lake, S3, Azure Blob, GCS — and is billed on CPU.</dd>
+          <dt>Lakehouse</dt>
+          <dd>Data copied into a Cribl Lakehouse engine, which keeps it indexed for fast search. Billed by engine size.</dd>
+          <dt>Engine size</dt>
+          <dd>The capacity of a Lakehouse engine, Nano to 22XLarge. Nano to XXLarge are self-service; larger sizes are set by Cribl support.</dd>
+          <dt>Session</dt>
+          <dd>One named run of the workbench or of Lake vs Lakehouse. Results are grouped, compared and exported by session.</dd>
+          <dt>Window</dt>
+          <dd>A fixed absolute time range a search runs over, so every repetition reads exactly the same events.</dd>
+          <dt>Warm-up run</dt>
+          <dd>The first run of each search and window. It fills caches and is never used in a statistic.</dd>
+          <dt>Median / p95</dt>
+          <dd>The middle run time, and the time 95% of runs beat. A p95 is withheld until there are enough runs to support it.</dd>
+          <dt>Speedup</dt>
+          <dd>Baseline median ÷ candidate median. 3.0× means the candidate took a third of the time.</dd>
+          <dt>p-value</dt>
+          <dd>From the Mann-Whitney U test: how likely a difference this large is if the two sides were really the same. Below {ALPHA} counts as significant.</dd>
+          <dt>Effect size (Cliff&rsquo;s delta)</dt>
+          <dd>How often a run on one side beats a run on the other, from −1 to 1. Negligible, small, medium or large.</dd>
+          <dt>Shift (Hodges-Lehmann)</dt>
+          <dd>The typical difference in seconds between a run on each side — robust to the odd slow run.</dd>
+          <dt>CV (coefficient of variation)</dt>
+          <dd>Spread ÷ mean. Above {Math.round(NOISY_CV * 100)}% the runs are noisy and the result deserves a second look.</dd>
         </dl>
       </section>
 

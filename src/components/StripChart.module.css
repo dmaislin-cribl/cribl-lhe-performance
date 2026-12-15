@@ -1,0 +1,6 @@
+.figure { margin: 4px 0 0; }
+.svg { width: 100%; height: auto; display: block; overflow: visible; }
+.grid { stroke: var(--cds-color-border-subtle, #e5e7eb); stroke-width: 1; }
+.tick { font-size: 10px; fill: var(--cds-color-fg-muted, #6b7280); font-variant-numeric: tabular-nums; }
+.label { font-size: 12px; font-weight: 600; fill: var(--cds-color-fg, #111827); }
+.caption { font-size: 11px; color: var(--cds-color-fg-muted); margin-top: 2px; }

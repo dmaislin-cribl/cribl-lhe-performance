@@ -6,7 +6,8 @@
   background: var(--cds-brand-navy);
   flex-shrink: 0;
   transition: width 200ms ease;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding-top: var(--cds-space-md);
 }
 .sidebarCollapsed {
@@ -115,3 +116,10 @@
 .collapseIconFlipped {
   transform: rotate(180deg);
 }
+
+.groupTitle {
+  padding: 10px 12px 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.42); white-space: nowrap;
+}
+.section > button.item { background: transparent; border: none; cursor: pointer; text-align: left; width: 100%; font-family: inherit; }
+.item:focus-visible { outline: 2px solid var(--cds-brand-teal); outline-offset: -2px; }

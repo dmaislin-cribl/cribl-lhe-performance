@@ -46,6 +46,7 @@ import { deriveDataset, loadLibrary, saveLibrary, withDataset } from '../api/sea
 import { labelTier } from '../api/tiers';
 import { useDatasetCatalog } from '../api/useDatasetCatalog';
 import { resolveWindows } from '../api/windows';
+import PageHeader from '../components/PageHeader';
 import StatusBanner from '../components/StatusBanner';
 import s from './CopyPage.module.css';
 
@@ -257,19 +258,16 @@ export default function CopyPage() {
 
   return (
     <div className={s.page}>
-      <h1>Copy Lake to Lakehouse</h1>
-      <p className={s.intro}>
-        Copy the results of a search over Cribl Lake (or any federated dataset) into a Lakehouse
-        dataset, so you can time the same events in both places. The app can create the Lakehouse
-        engine and dataset for you, copies the range in chunks with <code>export to search</code>,
-        then counts both sides to check nothing was lost. See{' '}
-        <Link to="/docs#copy">Documentation</Link> for how it works.
-      </p>
+      <PageHeader title="Copy Lake to Lakehouse" eyebrow="Measure · step 1 of 2" help="copy">
+        Put the same events in both places before you compare them. Pick a Lake search and a time range;
+        the app creates the Lakehouse engine and dataset if you ask, copies the range in chunks, then
+        counts both sides to prove nothing was lost.
+      </PageHeader>
 
       {error && <StatusBanner kind="error">{error}</StatusBanner>}
       {notice && <StatusBanner kind="info">{notice}</StatusBanner>}
 
-      <section className={s.card}>
+      <section className={s.card} data-tour="copy-form">
         <h2>1. What to copy</h2>
         <label htmlFor="srcDataset">Source dataset</label>
         <select id="srcDataset" value={sourceDataset} onChange={(event) => pickSource(event.target.value)}>
