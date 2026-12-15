@@ -508,13 +508,14 @@ export default function CopyPage() {
                 <pre className={s.query}>{job.plan.sourceQuery}{'\n'}| export to search {job.plan.destDataset}</pre>
                 <table>
                   <thead>
-                    <tr><th>Range</th><th>Status</th><th>Lake</th><th>Lakehouse</th><th>Note</th></tr>
+                    <tr><th>Range</th><th>Status</th><th>Written</th><th>Lake</th><th>Lakehouse</th><th>Note</th></tr>
                   </thead>
                   <tbody>
                     {job.chunks.map((chunk) => (
                       <tr key={chunk.earliestSec} className={parityOf(chunk.sourceCount, chunk.destCount) === 'short' || parityOf(chunk.sourceCount, chunk.destCount) === 'over' ? s.off : ''}>
                         <td className={s.mono}>{formatRange(chunk)}</td>
                         <td>{chunk.status}</td>
+                        <td>{chunk.exported?.toLocaleString() ?? ''}</td>
                         <td>{chunk.sourceCount?.toLocaleString() ?? ''}</td>
                         <td>{chunk.destCount?.toLocaleString() ?? ''}</td>
                         <td>{chunk.error ?? (chunk.jobId ? <span className={s.mono}>{chunk.jobId}</span> : '')}</td>

@@ -125,6 +125,11 @@ export interface CopyChunk {
   status: ChunkStatus;
   jobId?: string;
   error?: string;
+  /**
+   * Events the export reported writing (`eventsOut` on its result row), when it
+   * reported one. A cross-check, not the check: the counts below are authoritative.
+   */
+  exported?: number;
   /** Per-chunk counts, filled only when the totals disagree. */
   sourceCount?: number | null;
   destCount?: number | null;
@@ -211,8 +216,13 @@ export function destCountQuery(destDataset: string): string {
   return `dataset="${destDataset}" | summarize n=count()`;
 }
 
-/** `n` from a `summarize n=count()` result, or null when the row is missing or unreadable. */
+/**
+ * `n` from a `summarize n=count()` result. A finished job over an empty range
+ * returns no row at all rather than `n=0` (seen live), so no row is 0. Null only
+ * when a row is there and `n` is unreadable.
+ */
 export function readCount(rows: Record<string, unknown>[]): number | null {
+  if (!rows.length) return 0;
   const value = rows[0]?.n;
   const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
   return Number.isFinite(n) ? n : null;
@@ -549,6 +559,8 @@ async function copyChunks(
         try {
           const outcome = await deps.runSearch(query, chunk.earliestSec, chunk.latestSec, EXPORT_TIMEOUT_MS, signal);
           chunk.jobId = outcome.jobId;
+          const written = Number(outcome.rows[0]?.eventsOut);
+          if (Number.isFinite(written)) chunk.exported = written;
           chunk.status = 'done';
           break;
         } catch (cause) {
@@ -611,6 +623,12 @@ async function check(
   job.parity = { source, dest, checkedAt: deps.now() };
   const failed = job.chunks.filter((chunk) => chunk.status === 'failed').length;
   const verdict = parityOf(source, dest);
+
+  const reported = job.chunks.filter((chunk) => typeof chunk.exported === 'number');
+  if (reported.length) {
+    const written = reported.reduce((sum, chunk) => sum + (chunk.exported ?? 0), 0);
+    addLog(job, deps, 'info', `The export searches reported writing ${written.toLocaleString()} events${reported.length < job.chunks.length ? ` (${reported.length} of ${job.chunks.length} chunks reported)` : ''}.`);
+  }
 
   if (verdict === 'match' && !failed) {
     job.status = 'completed';
