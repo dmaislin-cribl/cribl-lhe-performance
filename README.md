@@ -12,7 +12,8 @@ Cribl Performance Testing is a Cribl Search app for repeatable search benchmarks
 * Key capabilities:
   * **Two test types.** *Lakehouse engine sizes* times searches over Lakehouse datasets on one or more engine sizes, resizing between them only after you confirm. *Federated search* times searches over remote data on the federated executors. No engine is used or resized.
   * **Pick the dataset per search,** from a list grouped by where the data lives: Lakehouse, then Federated by storage type (Amazon S3, Azure Blob Storage, Google Cloud Storage, Cribl Lake, Cribl Edge, HTTP API …).
-  * **Copy Lake to Lakehouse.** Copy the results of a search over Cribl Lake (or any federated dataset) into a Lakehouse dataset, in time chunks, with `export to search`. The app can create the Lakehouse engine (any size from Nano to 22XLarge) and the dataset first, checks the copy by counting both sides, and turns the result into a pair of test searches.
+  * **Copy Lake to Lakehouse.** Copy the results of a search over Cribl Lake (or any federated dataset) into a Lakehouse dataset, in time chunks, with `export to search`. The app can create the Lakehouse engine (any self-service size, Nano to XXLarge) and the dataset first, checks the copy by counting both sides, and turns the result into a pair of test searches.
+  * **Lake vs Lakehouse.** Time a search over Cribl Lake and the same search over a Lakehouse engine head to head: interleaved runs against identical windows, including the range a copy wrote. You get the speedup, a significance test, an event-count check that both sides read the same data, and the Lake side's billable CPU.
   * **Server-side timings.** Every run records the total time, split into queue wait and execution. Federated runs also record billable CPU-seconds, executor fan-out, and how long the run waited for compute to start.
   * **Statistics that don't overstate.** Medians, percentiles only once the sample supports them, confidence intervals, and a significance test between sizes, or between Lakehouse and federated.
   * **See what each search returned.** Any recorded run can show the rows its search returned, fetched from the server on demand.
@@ -41,7 +42,7 @@ Cribl Performance Testing is a Cribl Search app for repeatable search benchmarks
 * Known limits or prerequisites:
   * Engine-size tests resize a live Lakehouse engine. That changes capacity and billing for everything using that engine, so the app always asks first and can restore the original size afterwards.
   * Copying Lake to Lakehouse can create a Lakehouse engine, which is billed by size from the moment it exists. The app asks first and never deletes engines, so delete it in Cribl when you are done.
-  * Engine sizes run from Nano to 22XLarge. Nano to XXLarge are self-service. 3XLarge to 6XLarge need Cribl to enable them for your org, and 7XLarge to 22XLarge can only be set by Cribl operators (the `cribl_operator` role). The app offers them all and labels which is which, and a rejected resize or create is reported. An engine taken to 3XLarge or larger can't be resized back below 3XLarge.
+  * Engine sizes run from Nano to 22XLarge. Nano to XXLarge are self-service, and the app can resize and create engines at them. 3XLarge to 22XLarge are set by Cribl support: ask support to put an engine on one, and the app measures it where it is but never resizes to or from it. An engine on 3XLarge or larger can't be resized back below 3XLarge.
 
 ## Installation
 
@@ -122,7 +123,11 @@ Nothing is required before first use. Everything below has a working default and
 2. Choose the destination: an existing Lakehouse dataset, or a new one on an existing or new engine.
 3. Press **Copy…**, read the list of what will be created and run, and press **Start copy**. Stay on the page while it runs. Leaving stops the copy, and **Resume** carries on later.
 4. When the card says **Copied and checked**, press **Add as paired test searches**. That saves the Lake search and its Lakehouse twin as counterparts.
-5. Time the Lake search as a federated test and the Lakehouse search as a Lakehouse test, then compare them in **Analysis** as above.
+5. Press **Compare Lake vs Lakehouse** on the same card. The **Lake vs Lakehouse** page opens with the pair, the engine the dataset is on and the copied range already chosen.
+6. Set the timed runs per side (10 by default), press **Run**, and confirm. Each repetition runs both searches, alternating which goes first.
+7. Read the results card: speedup, how much faster or slower in seconds, the p-value and effect size, whether both sides returned the same events, and the Lake side's billable CPU. **Copy as Markdown** or **Copy as CSV** to share it.
+
+The runs also land in **Sessions**, **Compare tiers** and **Analysis**. To compare engine sizes, resize the engine on the workbench (Nano to XXLarge), or have Cribl support set a larger size, and run the comparison again.
 
 ## Permissions
 
@@ -170,7 +175,8 @@ This app is built by Cribl Solutions Engineering for performance testing, demos 
 ## Known Limitations
 
 * Compute-wait time is sampled about twice a second, so a shorter wait can be missed. Compute v1 federated datasets do not report it at all; their runs show it as "not reported".
-* Engine-size API identifiers come from Cribl's own size list. Nano and Micro are sent as `3xsmall` and `2xsmall`. Whether a size is enabled for an org isn't visible to the app, so sizes that aren't self-service are labelled, and a rejected resize is reported rather than hidden.
+* Engine-size API identifiers come from Cribl's own size list. Nano and Micro are sent as `3xsmall` and `2xsmall`. The app only resizes or creates engines at Nano to XXLarge. 3XLarge to 22XLarge are set by Cribl support; an engine already on one is listed and measured, never resized.
+* Lake vs Lakehouse runs in the browser page too. Leaving it stops the run; completed runs are kept.
 * A Lake-to-Lakehouse copy runs in the browser page. Leaving the page stops it; its progress is saved and **Resume** continues. A chunk that failed part-way may have written some events, so it is only retried when you ask, and the count check then shows any duplicates.
 * The copy is a snapshot of the range you chose. Data that arrives in Lake later is not copied.
 * A search over a wildcard or several datasets can't be classified up front. It runs in either test, and each run is filed by where the server says it executed.

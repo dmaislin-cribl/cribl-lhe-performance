@@ -38,6 +38,11 @@ const items: NavItem[] = [
     label: 'Copy Lake to Lakehouse', to: '/copy',
     icon: <svg {...ICON_PROPS}><ellipse cx="7" cy="6" rx="4" ry="2" /><path d="M3 6v8c0 1.1 1.8 2 4 2s4-.9 4-2V6" /><ellipse cx="17" cy="10" rx="4" ry="2" /><path d="M13 10v8c0 1.1 1.8 2 4 2s4-.9 4-2v-8" /><path d="M10 20h3" /></svg>,
   },
+  {
+    // Two bars side by side: one search, timed on each store.
+    label: 'Lake vs Lakehouse', to: '/lake-vs-lakehouse',
+    icon: <svg {...ICON_PROPS}><line x1="4" y1="20" x2="20" y2="20" /><rect x="6" y="6" width="4" height="14" /><rect x="14" y="12" width="4" height="8" /></svg>,
+  },
 ];
 
 /**

@@ -37,7 +37,7 @@
  * forcing one dialog per step.
  */
 
-import { canonicalTier, isFederated, labelTier, tierDef, tierIndex } from './tiers';
+import { canonicalTier, isFederated, labelTier, resizeBlock, tierDef, tierIndex } from './tiers';
 
 export interface SweepStep {
   /** Engine size this step measures. */
@@ -142,8 +142,10 @@ export function validateSweep(input: {
   hasSearches: boolean;
   /** The planned steps, when known, so a target with nothing to run is caught up front. */
   steps?: SweepStep[];
+  /** The engine's own size bounds from the engines API, when reported. */
+  bounds?: { minimumTierSize?: string; maximumTierSize?: string };
 }): string | null {
-  const { selected, hasSearches, steps } = input;
+  const { selected, hasSearches, steps, bounds } = input;
   if (!selected.length) return 'Select at least one engine size to test.';
   if (!hasSearches) return 'Select at least one search to measure.';
   // A target with no searches would resize (or not) and then time nothing — an
@@ -154,6 +156,14 @@ export function validateSweep(input: {
   }
   if (empty.length) {
     return 'No Lakehouse search is selected, so a Lakehouse test has nothing to run. Choose one under Searches being timed.';
+  }
+  // 3XLarge and up are set by Cribl support, never by this app: a step that would
+  // have to resize to one cannot run. The engine's current size is fine — a sweep
+  // that starts on it measures it without resizing.
+  for (const step of steps ?? []) {
+    if (!step.needsResize || isFederated(step.tier)) continue;
+    const block = resizeBlock(step.tier, bounds);
+    if (block) return `${block} Untick ${labelTier(step.tier)}, or measure it while the engine is already on that size.`;
   }
   return null;
 }
