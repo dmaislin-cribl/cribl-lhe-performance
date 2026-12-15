@@ -51,9 +51,11 @@ jobs:
       - uses: criblio/cribl-search-app-framework/.github/actions/release-build@5c7659bbcbdd0a4ef366f4767bfee70cf5523251
         with:
           registry-token: ${{ github.token }}
-          # `apps package` bumps package.json before packing, so without this
-          # the release would attest an artifact a patch ahead of its own tag.
-          app-version: ${{ github.ref_name }}
+          # The action runs `npm run package`. That script packages at the
+          # version already in package.json (`--version $npm_package_version`)
+          # rather than bumping it, so the artifact matches the tag checked
+          # above. The action used to take an `app-version` input for this; it
+          # no longer does, and ignores it with only a warning.
       - name: Upgrade validation workspace with exact candidate
         # Skipped, with a warning below, when no validation workspace is configured.
         if: env.HAS_VALIDATION_WORKSPACE == 'true'

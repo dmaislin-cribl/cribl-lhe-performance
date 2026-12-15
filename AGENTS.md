@@ -125,6 +125,8 @@ Use these flags to choose a different version bump:
 - `npm run package -- --major` increments the major version and resets minor and patch to `0`.
 - `npm run package -- --version X.Y.Z` sets the exact version.
 
+**This repo differs:** its `package` script is `apps package --version "$npm_package_version"`, so `npm run package` never bumps. Set the version with `npm pkg set version=X.Y.Z` first. See "Cutting a release" in `CLAUDE.md`.
+
 
 ## Global Variables
 
