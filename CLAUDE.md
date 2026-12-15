@@ -130,13 +130,17 @@ tag, in a clean working tree:
 npm run lint          # must pass — what the workflow gates on
 npm test              # unit tests
 npx tsc -b            # type-check (not --noEmit: the root tsconfig only references sub-projects, so that checks nothing)
-npm pkg set version=X.Y.Z && npm run package -- --version X.Y.Z
+npm pkg set version=X.Y.Z && npm run package
 ```
 
-Plain `npm run package` bumps the patch version, so after it
-`package.json` no longer matches the tag you meant to push — and it
-builds before bumping, so the bundle would show the old version. Set the
-version first, then package at that same version.
+`npm run package` here is `apps package --version "$npm_package_version"`:
+it packages at the version already in `package.json` and never bumps.
+Plain `apps package` bumps the patch version *after* building, so the
+manifest would say X.Y.Z+1 while the bundle shows X.Y.Z. The release
+workflow's framework action runs `npm run package`, so this script is
+what keeps a release's artifact at its tag. Keep it this way — v0.10.0
+shipped a 0.10.1 manifest when the action stopped honouring its old
+`app-version` input. To bump, set the version first.
 
 If any step fails, do not tag. Fix on `main` first.
 
