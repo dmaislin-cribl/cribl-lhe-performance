@@ -459,6 +459,10 @@ export default function DocsPage() {
             each chunk is counted on both sides and the ones that differ are marked.
           </li>
           <li>
+            Each export search also reports how many events it wrote. That figure is shown per
+            chunk under <b>Written</b> as a cross-check; the counts are what decide the result.
+          </li>
+          <li>
             When copying into an existing dataset, the events it already held over the range are
             counted first and left out of the check.
           </li>

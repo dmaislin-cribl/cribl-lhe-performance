@@ -65,7 +65,8 @@ describe('queries', () => {
   it('reads n as a number or numeric string, and null otherwise', () => {
     expect(readCount([{ n: 5 }])).toBe(5);
     expect(readCount([{ n: '7' }])).toBe(7);
-    expect(readCount([])).toBeNull();
+    // A finished count over an empty range returns no row, not n=0.
+    expect(readCount([])).toBe(0);
     expect(readCount([{ n: 'x' }])).toBeNull();
   });
 });
@@ -181,7 +182,7 @@ function fakeDeps(options: {
         }
         if (earliestSec === options.failChunkAt) throw new Error('job failed');
         calls.push(`export ${earliestSec - T0}`);
-        return { jobId: `j${earliestSec}`, rows: [] };
+        return { jobId: `j${earliestSec}`, rows: [{ eventsOut: options.events('dataset="lake_web"', earliestSec, latestSec) }] };
       }
       return { jobId: 'count', rows: [{ n: options.events(query, earliestSec, latestSec) }] };
     },
@@ -207,6 +208,9 @@ describe('executeCopy', () => {
     expect(calls.filter((call) => call.startsWith('export'))).toHaveLength(2);
     expect(job.status).toBe('completed');
     expect(job.parity).toMatchObject({ source: 120, dest: 120 });
+    // What each export said it wrote, as Cribl reports it in eventsOut.
+    expect(job.chunks.map((chunk) => chunk.exported)).toEqual([60, 60]);
+    expect(job.log.some((line) => /reported writing 120 events/.test(line.text))).toBe(true);
   });
 
   it('marks a failed chunk, keeps going, and does not retry it on its own', async () => {
