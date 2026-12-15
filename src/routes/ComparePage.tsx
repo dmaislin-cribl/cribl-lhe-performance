@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import LatencyChart, { type ChartSeries } from '../components/LatencyChart';
+import PageHeader from '../components/PageHeader';
 import StatusBanner from '../components/StatusBanner';
 import { buildComparison, checkComparability, searchesInLog, tiersWithData } from '../api/compare';
 import {
@@ -248,13 +249,11 @@ export default function ComparePage() {
 
   return (
     <div className={s.page}>
-      <h1>Engine tier comparison</h1>
-      <p className={s.intro}>
-        How long one saved search took per time window, by engine tier, over successful timed runs
-        only. Speedup is <b>{labelTier(baseline)} time ÷ tier time</b>, so a value above 1.00 means the
-        tier was faster than the baseline. Warm-up runs, failures and runs with no server-reported
-        timing are excluded everywhere on this page.
-      </p>
+      <PageHeader title="Compare sizes" eyebrow="Results" help="sizes">
+        One saved search, per time window, on every engine size and on federated search, side by side.
+        Speedup is <b>{labelTier(baseline)} time ÷ that size&rsquo;s time</b>: above 1.00 means faster than the
+        baseline. Only successful timed runs count.
+      </PageHeader>
 
       {copied && <StatusBanner kind="info">{copied}</StatusBanner>}
 
@@ -446,7 +445,7 @@ export default function ComparePage() {
           </table>
         ) : (
           <div className={s.empty}>
-            No timed runs yet for this search. Time it on the Overview page — then resize the engine
+            No timed runs yet for this search. Time it on the Workbench — then resize the engine
             and run it again to populate a second column.
           </div>
         )}

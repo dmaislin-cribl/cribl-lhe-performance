@@ -24,16 +24,19 @@ import {
 } from '../api/appSettings';
 import { copyToClipboard } from '../api/exportResults';
 import {
+  ALPHA,
   COPIED_WINDOW_ID,
   CUSTOM_WINDOW_ID,
   RANGE_PRESETS,
   RUNS_PER_SIDE,
+  QUERY_TEMPLATES,
   SESSION_NOTE,
   copyBetween,
   datasetsBySide,
   defaultSessionName,
   formatRatio,
   headToHeadSessions,
+  plainVerdict,
   planSteps,
   resolveRange,
   resultsToCsv,
@@ -55,7 +58,10 @@ import { endSession, makeSession, runsInSession, uniqueSessionName, upsertSessio
 import { formatSec } from '../api/stats';
 import { FEDERATED, canonicalTier, labelTier } from '../api/tiers';
 import { useDatasetCatalog } from '../api/useDatasetCatalog';
+import HelpTip from '../components/HelpTip';
+import PageHeader from '../components/PageHeader';
 import StatusBanner from '../components/StatusBanner';
+import StripChart from '../components/StripChart';
 import s from './HeadToHeadPage.module.css';
 
 const HOUR_MS = 3_600_000;
@@ -110,8 +116,8 @@ export default function HeadToHeadPage() {
 
   const [confirming, setConfirming] = useState<PendingRun | null>(null);
   const [running, setRunning] = useState(false);
-  const [progress, setProgress] = useState('');
-  const [viewId, setViewId] = useState('');
+  const [progress, setProgress] = useState<{ done: number; total: number; label: string } | null>(null);
+  const [viewId, setViewId] = useState(() => params.get('session') ?? '');
   const abortRef = useRef<AbortController | null>(null);
   const logRef = useRef<RunLog>(EMPTY_RUN_LOG);
 
@@ -219,11 +225,13 @@ export default function HeadToHeadPage() {
       try {
         for (const [index, step] of steps.entries()) {
           const search = sidesToRun[step.side];
-          setProgress(
-            `${session.name} · ${step.side === 'lake' ? 'Lake' : 'Lakehouse'} · ${
+          setProgress({
+            done: index,
+            total: steps.length,
+            label: `${step.side === 'lake' ? 'Lake' : 'Lakehouse'} · ${
               step.measured ? `run ${step.repetition} of ${plan.repetitions}` : 'warm-up'
-            } (${index}/${steps.length} done)`,
-          );
+            }`,
+          });
           const record: RunRecord = await recordTimedRun(
             {
               search,
@@ -259,7 +267,7 @@ export default function HeadToHeadPage() {
       } finally {
         // A fresh default for the next run, so it is not renamed to "… 2".
         setSessionName(defaultSessionName());
-        setProgress('');
+        setProgress(null);
         setRunning(false);
         abortRef.current = null;
       }
@@ -303,36 +311,41 @@ export default function HeadToHeadPage() {
 
   return (
     <div className={s.page}>
-      <h1>Lake vs Lakehouse</h1>
-      <p className={s.intro}>
-        Run the same query on a Cribl Lake dataset and on a Lakehouse dataset, head to head. Each repetition runs
-        both sides over the same time range, alternating which goes first, so neither side is measured at a quieter
-        moment than the other. To put the same events on both sides first, use{' '}
-        <Link to="/copy">Copy Lake to Lakehouse</Link>.
-      </p>
+      <PageHeader title="Lake vs Lakehouse" eyebrow="Measure · step 2 of 2" help="h2h">
+        Time one query on a Cribl Lake dataset and on a Lakehouse dataset, head to head. Runs alternate
+        sides over the same time range, so neither side gets a quieter moment. No same data in both yet?{' '}
+        <Link to="/copy">Copy Lake to Lakehouse</Link> first.
+      </PageHeader>
 
       {error && <StatusBanner kind="error">{error}</StatusBanner>}
       {notice && <StatusBanner kind="info">{notice}</StatusBanner>}
 
-      <section className={s.card}>
-        <div className={s.row}>
-          <div>
-            <label htmlFor="session">Session name</label>
-            <input id="session" value={sessionName} disabled={running} onChange={(event) => setSessionName(event.target.value)} />
-          </div>
-          <div>
-            <label htmlFor="range">Time range</label>
-            <select id="range" value={activeRange} disabled={running} onChange={(event) => setRangeId(event.target.value)}>
-              {copy && <option value={COPIED_WINDOW_ID}>Copied range</option>}
-              {RANGE_PRESETS.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.label}
-                </option>
-              ))}
-              <option value={CUSTOM_WINDOW_ID}>Custom…</option>
-            </select>
-          </div>
-        </div>
+      <section className={s.card} data-tour="h2h-form">
+        <h2 className={s.step}>
+          <span className={s.stepNo}>1</span> Name the session
+        </h2>
+        <label htmlFor="session">Session name</label>
+        <input id="session" value={sessionName} disabled={running} onChange={(event) => setSessionName(event.target.value)} />
+        <small>Shown on Sessions, Analysis and every export. Rename it later if the result earns a better name.</small>
+
+        <h2 className={s.step}>
+          <span className={s.stepNo}>2</span> Choose the time range
+          <HelpTip label="About the time range">
+            Both sides search exactly the same absolute range. Use <b>Copied range</b> after a copy — it is the one
+            range where both datasets are known to hold the same events. Presets end at the last complete hour so
+            data still arriving does not skew the count.
+          </HelpTip>
+        </h2>
+        <label htmlFor="range">Time range</label>
+        <select id="range" value={activeRange} disabled={running} onChange={(event) => setRangeId(event.target.value)}>
+          {copy && <option value={COPIED_WINDOW_ID}>Copied range (recommended)</option>}
+          {RANGE_PRESETS.map((preset) => (
+            <option key={preset.id} value={preset.id}>
+              {preset.label}
+            </option>
+          ))}
+          <option value={CUSTOM_WINDOW_ID}>Custom…</option>
+        </select>
         {activeRange === CUSTOM_WINDOW_ID && (
           <div className={s.row}>
             <div>
@@ -354,6 +367,13 @@ export default function HeadToHeadPage() {
               : ''}
         </small>
 
+        <h2 className={s.step}>
+          <span className={s.stepNo}>3</span> Pick the two datasets
+          <HelpTip label="About the datasets">
+            The Lake side is any federated dataset — Cribl Lake, S3, Azure Blob, GCS. The Lakehouse side runs on the
+            engine its dataset is stored on; this page never resizes it. To compare sizes, use the Workbench.
+          </HelpTip>
+        </h2>
         <div className={s.row}>
           <div>
             <label htmlFor="lakeDs">Lake (federated) dataset</label>
@@ -390,25 +410,49 @@ export default function HeadToHeadPage() {
               : 'The catalog does not say which engine this dataset is on.'}
           </small>
         )}
+        {catalog && !sides.lakehouse.length && (
+          <small>
+            No Lakehouse dataset yet? <Link to="/copy">Copy Lake to Lakehouse</Link> can create the engine and dataset.
+          </small>
+        )}
 
+        <h2 className={s.step}>
+          <span className={s.stepNo}>4</span> Write the query
+          <HelpTip label="About the query">
+            Type the query once, without <code>dataset=</code> or a time range. The page runs it as{' '}
+            <code>dataset=&quot;…&quot; | your query</code> on each side, so both sides do exactly the same work.
+          </HelpTip>
+        </h2>
+        <div className={s.templates} role="group" aria-label="Query templates">
+          <span className={s.muted}>Start from:</span>
+          {QUERY_TEMPLATES.map((template) => (
+            <button
+              key={template.id}
+              type="button"
+              className={query.trim() === template.query ? s.chipOn : s.chip}
+              disabled={running}
+              title={`${template.hint}\n${template.query}`}
+              onClick={() => setQuery(template.query)}
+            >
+              {template.label}
+            </button>
+          ))}
+        </div>
         <label htmlFor="query">Query (runs on both datasets)</label>
         <textarea
           id="query"
           rows={4}
           value={query}
           disabled={running}
+          spellCheck={false}
           placeholder="summarize events = count()"
           onChange={(event) => setQuery(event.target.value)}
         />
-        <small>
-          Without the <code>dataset=</code> term or a time range: the page adds each dataset, and the time range above
-          sets the bounds.
-          {lakeDataset && lakehouseDataset && query.trim() && (
-            <>
-              {' '}Lake runs <code>{sideSearch('lake', lakeDataset, query).text.replace('\n', ' ')}</code>.
-            </>
-          )}
-        </small>
+        {lakeDataset && lakehouseDataset && query.trim() && (
+          <small>
+            Lake runs <code>{sideSearch('lake', lakeDataset, query).text.replace('\n', ' ')}</code>.
+          </small>
+        )}
 
         {problem && (lakeDataset || lakehouseDataset || query) && <p className={s.problem}>{problem}</p>}
         <div className={s.actions}>
@@ -430,119 +474,170 @@ export default function HeadToHeadPage() {
               Run {totalRuns} searches
             </button>
           )}
-          {progress && <span className={s.muted}>{progress}</span>}
+          {!running && (
+            <span className={s.muted}>
+              {RUNS_PER_SIDE} timed runs per side, after one uncounted warm-up each — enough for a significance test.
+            </span>
+          )}
         </div>
-        <small>
-          {RUNS_PER_SIDE} timed runs per side, after one uncounted warm-up each — enough for a significance test.
-        </small>
+        {progress && (
+          <div className={s.progressBlock} aria-live="polite">
+            <div
+              className={s.progress}
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={progress.total}
+              aria-valuenow={progress.done}
+              aria-label="Run progress"
+            >
+              <div style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+            </div>
+            <small>
+              {progress.done} of {progress.total} done · now running {progress.label}. Results update below as each run
+              lands.
+            </small>
+          </div>
+        )}
       </section>
 
-      <h2 className={s.listTitle}>Results</h2>
-      {!sessions.length ? (
-        <p className={s.empty}>No Lake vs Lakehouse runs yet.</p>
-      ) : (
-        <section className={s.card}>
-          <div className={s.resultHead}>
-            <select value={viewed?.id ?? ''} onChange={(event) => setViewId(event.target.value)}>
-              {sessions.map((session) => (
-                <option key={session.id} value={session.id}>
-                  {session.name} · {session.outcome}
-                </option>
-              ))}
-            </select>
-            <div className={s.actions}>
-              <button onClick={() => void copyResults('markdown')} disabled={!results.length}>
-                Copy as Markdown
-              </button>
-              <button onClick={() => void copyResults('csv')} disabled={!results.length}>
-                Copy as CSV
-              </button>
-            </div>
+      <section data-tour="h2h-results">
+        <h2 className={s.listTitle}>Results</h2>
+        {!sessions.length ? (
+          <div className={s.emptyCard}>
+            <b>No Lake vs Lakehouse runs yet.</b>
+            <span>Fill in the four steps above and press Run. The verdict, timings and a chart of every run appear here.</span>
           </div>
-          {viewed && (
-            <small>
-              {viewed.searchNames.join(' vs ')} · Lakehouse on {labelTier(viewed.tier)} · {viewed.repetitions} timed runs per
-              side. Times are start to finish on the server&rsquo;s clock.
-            </small>
-          )}
-          {!results.length ? (
-            <p className={s.empty}>No runs recorded in this session yet.</p>
-          ) : (
-            <table className={s.results}>
-              <thead>
-                <tr>
-                  <th>Time range</th>
-                  <th>Lake median</th>
-                  <th>Lakehouse median</th>
-                  <th>Speedup</th>
-                  <th>Shift</th>
-                  <th title="Mann-Whitney U, two-sided">p</th>
-                  <th title="Cliff's delta: positive when Lakehouse was faster">Effect</th>
-                  <th>Events</th>
-                  <th title="Federated searches are billed on CPU; Lakehouse on engine size">Lake CPU</th>
-                </tr>
-              </thead>
-              <tbody>
-                {results.map((result) => (
-                  <tr key={result.windowId}>
-                    <td>
-                      <b>{result.label}</b>
-                      <small>{result.verdict}</small>
-                    </td>
-                    <td>
-                      {formatSec(result.lake.medianMs)}
-                      <small>
-                        n={result.lake.n}
-                        {result.lake.failed ? ` · ${result.lake.failed} failed` : ''} · p90 {formatSec(result.lake.p90Ms)}
-                      </small>
-                    </td>
-                    <td>
-                      {formatSec(result.lakehouse.medianMs)}
-                      <small>
-                        n={result.lakehouse.n}
-                        {result.lakehouse.failed ? ` · ${result.lakehouse.failed} failed` : ''} · p90{' '}
-                        {formatSec(result.lakehouse.p90Ms)}
-                      </small>
-                    </td>
-                    <td>
-                      <b>{formatRatio(result.speedup)}</b>
-                      <small>{result.speedup === null ? '' : result.speedup >= 1 ? 'Lakehouse faster' : 'Lake faster'}</small>
-                    </td>
-                    <td>{result.shiftMs === null ? '—' : `${result.shiftMs <= 0 ? '−' : '+'}${formatSec(Math.abs(result.shiftMs))}`}</td>
-                    <td title={result.pReason}>{pValue(result)}</td>
-                    <td>
-                      {result.effect ?? '—'}
-                      <small>{result.delta === null ? '' : `δ ${result.delta.toFixed(2)}`}</small>
-                    </td>
-                    <td className={result.countsMatch === false ? s.bad : ''}>
-                      {result.lake.events?.toLocaleString() ?? '?'} / {result.lakehouse.events?.toLocaleString() ?? '?'}
-                      <small>
-                        {result.countsMatch === false
-                          ? 'differ'
-                          : result.countsMatch
-                            ? 'match'
-                            : !result.lake.countsStable || !result.lakehouse.countsStable
-                              ? 'moved between runs'
-                              : ''}
-                      </small>
-                    </td>
-                    <td>
-                      {formatSec(result.lake.billableCpuMs)}
-                      <small>median per run · CV {percent(result.lake.cv)}</small>
-                    </td>
-                  </tr>
+        ) : (
+          <section className={s.card}>
+            <div className={s.resultHead}>
+              <label className={s.inline} htmlFor="viewSession">
+                Session
+              </label>
+              <select id="viewSession" value={viewed?.id ?? ''} onChange={(event) => setViewId(event.target.value)}>
+                {sessions.map((session) => (
+                  <option key={session.id} value={session.id}>
+                    {session.name} · {session.outcome}
+                  </option>
                 ))}
-              </tbody>
-            </table>
-          )}
-          <small>
-            Speedup is the Lake median over the Lakehouse median. Shift is the Hodges-Lehmann estimate of how much
-            faster (−) or slower (+) Lakehouse runs are. A difference is called only when p &lt; 0.05 and the effect is
-            more than negligible. The runs are also on <Link to="/sessions">Sessions</Link>,{' '}
-            <Link to="/compare">Compare tiers</Link> and <Link to="/analysis">Analysis</Link>.
-          </small>
-        </section>
-      )}
+              </select>
+              <div className={s.actions}>
+                <button onClick={() => void copyResults('markdown')} disabled={!results.length}>
+                  Copy as Markdown
+                </button>
+                <button onClick={() => void copyResults('csv')} disabled={!results.length}>
+                  Copy as CSV
+                </button>
+              </div>
+            </div>
+            {viewed && (
+              <small>
+                {viewed.searchNames.join(' vs ')} · Lakehouse on {labelTier(viewed.tier)} · {viewed.repetitions} timed runs
+                per side. Times are start to finish on the server&rsquo;s clock.
+              </small>
+            )}
+            {!results.length ? (
+              <p className={s.empty}>No runs recorded in this session yet.</p>
+            ) : (
+              <>
+                {results.map((result) => (
+                  <div key={result.windowId} className={`${s.verdict} ${s[`tone_${result.tone}`] ?? ''}`}>
+                    <div className={s.verdictHead}>
+                      <span className={s.verdictBig}>
+                        {result.tone === 'lakehouse' || result.tone === 'lake'
+                          ? `${result.tone === 'lakehouse' ? 'Lakehouse' : 'Lake'} ${formatRatio(
+                              result.tone === 'lakehouse' ? result.speedup : result.speedup ? 1 / result.speedup : null,
+                            )} faster`
+                          : result.tone === 'even'
+                            ? 'No clear difference'
+                            : 'Not conclusive yet'}
+                      </span>
+                      <span className={s.muted}>{result.label}</span>
+                    </div>
+                    <p>{plainVerdict(result)}</p>
+                    <StripChart
+                      series={[
+                        { label: 'Lake', values: result.lakeTimesMs, color: 'var(--cds-color-warning, #b26b00)' },
+                        { label: 'Lakehouse', values: result.lakehouseTimesMs, color: 'var(--cds-color-accent, #2563eb)' },
+                      ]}
+                    />
+                  </div>
+                ))}
+                <table className={s.results}>
+                  <thead>
+                    <tr>
+                      <th>Time range</th>
+                      <th>Lake median</th>
+                      <th>Lakehouse median</th>
+                      <th>Speedup</th>
+                      <th title="Hodges-Lehmann: how much faster (−) or slower (+) a Lakehouse run typically is">Shift</th>
+                      <th title="Mann-Whitney U, two-sided: below 0.05 counts as significant">p</th>
+                      <th title="Cliff's delta: positive when Lakehouse was faster">Effect</th>
+                      <th title="Both sides must return the same events for the comparison to be fair">Events</th>
+                      <th title="Federated searches are billed on CPU; Lakehouse on engine size">Lake CPU</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {results.map((result) => (
+                      <tr key={result.windowId}>
+                        <td>
+                          <b>{result.label}</b>
+                          <small>{result.verdict}</small>
+                        </td>
+                        <td>
+                          {formatSec(result.lake.medianMs)}
+                          <small>
+                            n={result.lake.n}
+                            {result.lake.failed ? ` · ${result.lake.failed} failed` : ''} · p90 {formatSec(result.lake.p90Ms)}
+                          </small>
+                        </td>
+                        <td>
+                          {formatSec(result.lakehouse.medianMs)}
+                          <small>
+                            n={result.lakehouse.n}
+                            {result.lakehouse.failed ? ` · ${result.lakehouse.failed} failed` : ''} · p90{' '}
+                            {formatSec(result.lakehouse.p90Ms)}
+                          </small>
+                        </td>
+                        <td>
+                          <b>{formatRatio(result.speedup)}</b>
+                          <small>{result.speedup === null ? '' : result.speedup >= 1 ? 'Lakehouse faster' : 'Lake faster'}</small>
+                        </td>
+                        <td>{result.shiftMs === null ? '—' : `${result.shiftMs <= 0 ? '−' : '+'}${formatSec(Math.abs(result.shiftMs))}`}</td>
+                        <td title={result.pReason}>{pValue(result)}</td>
+                        <td>
+                          {result.effect ?? '—'}
+                          <small>{result.delta === null ? '' : `δ ${result.delta.toFixed(2)}`}</small>
+                        </td>
+                        <td className={result.countsMatch === false ? s.bad : ''}>
+                          {result.lake.events?.toLocaleString() ?? '?'} / {result.lakehouse.events?.toLocaleString() ?? '?'}
+                          <small>
+                            {result.countsMatch === false
+                              ? 'differ'
+                              : result.countsMatch
+                                ? 'match'
+                                : !result.lake.countsStable || !result.lakehouse.countsStable
+                                  ? 'moved between runs'
+                                  : ''}
+                          </small>
+                        </td>
+                        <td>
+                          {formatSec(result.lake.billableCpuMs)}
+                          <small>median per run · CV {percent(result.lake.cv)}</small>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+            <small>
+              Speedup is the Lake median over the Lakehouse median. A difference is called only when p &lt; {ALPHA} and the
+              effect is more than negligible. The runs are also on <Link to={`/sessions?session=${viewed?.id ?? ''}`}>Sessions</Link>{' '}
+              and <Link to="/analysis">Analysis</Link>. <Link to="/docs#h2h">How to read these results</Link>.
+            </small>
+          </section>
+        )}
+      </section>
 
       {confirming && confirming.plan.lake && confirming.plan.lakehouse && (
         <div className={s.modalScrim} role="presentation" onClick={() => setConfirming(null)}>

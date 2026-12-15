@@ -54,6 +54,7 @@ import { counterpartOf, loadLibrary, type SearchLibrary } from '../api/searches'
 import { summarizeSessions } from '../api/sessions';
 import { formatSec } from '../api/stats';
 import { BASELINE_TIER, MEASURE_TARGETS, labelTier, tierColor } from '../api/tiers';
+import PageHeader from '../components/PageHeader';
 import StatusBanner from '../components/StatusBanner';
 import s from './AnalysisPage.module.css';
 
@@ -274,16 +275,21 @@ export default function AnalysisPage() {
   if (loaded && !log.runs.some((run) => run.measured)) {
     return (
       <div className={s.page}>
-        <h1>Performance analysis</h1>
+        <PageHeader title="Analysis" eyebrow="Results" help="analysis">
+          Is a difference real, or noise? Distributions, significance tests and effect sizes for one search.
+        </PageHeader>
         <div className={s.empty}>
           <h2>Nothing measured yet</h2>
           <p>
-            This page needs timed runs to analyse. Pick your searches, choose the engine sizes to
-            test, and run a sweep — then come back and it will tell you whether the differences
-            between those sizes are real.
+            Analysis needs timed runs. The quickest first result is a Lake vs Lakehouse comparison; for engine
+            sizes or federated search, use the workbench. Come back and this page will say whether the
+            differences are real.
           </p>
-          <Link className={s.cta} to="/">
-            Go to the workbench
+          <Link className={s.cta} to="/lake-vs-lakehouse">
+            Compare Lake vs Lakehouse
+          </Link>{' '}
+          <Link className={s.cta} to="/workbench">
+            Open the workbench
           </Link>
         </div>
       </div>
@@ -292,19 +298,20 @@ export default function AnalysisPage() {
 
   return (
     <div className={s.page}>
-      <div className={s.head}>
-        <div>
-          <h1>Performance analysis</h1>
-          <p className={s.intro}>
-            Distribution, significance and acceptance for one search on one time window, across
-            every engine size measured. Warm-up and failed runs are excluded from every figure;
-            outliers are counted and disclosed but never trimmed.
-          </p>
-        </div>
-        <Link className={s.back} to="/compare">
-          Compare tiers
-        </Link>
-      </div>
+      <PageHeader
+        title="Analysis"
+        eyebrow="Results"
+        help="analysis"
+        actions={
+          <Link className={s.back} to="/compare">
+            Compare sizes
+          </Link>
+        }
+      >
+        Is a difference real, or noise? For one search on one time window: the distribution on every engine size
+        and on federated search, a significance test and an effect size against a baseline, and a pass or fail
+        against your budget. Warm-ups and failures are left out; outliers are disclosed, never trimmed.
+      </PageHeader>
 
       {copied && <StatusBanner kind="info">{copied}</StatusBanner>}
 

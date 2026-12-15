@@ -101,9 +101,20 @@ Nothing is required before first use. Everything below has a working default and
 
 ## How To Use
 
-### Typical Workflow
+### Finding your way around
+The app opens on **Get started**: three workflow cards, a live readiness checklist for your workspace (Search reachable, Lake data, a Lakehouse dataset, engines, saved searches, a first measurement — each with a link to fix it), and your recent sessions. On first visit it offers a one-minute guided **tour**; replay it any time from **Take the tour** at the bottom of the sidebar.
+
+The sidebar is grouped in the order you use it:
+
+* **Measure** — **Lake vs Lakehouse**, **Copy Lake to Lakehouse** and the **Workbench** (saved searches over fixed windows, on engine sizes or federated).
+* **Results** — **Sessions**, **Compare sizes** and **Analysis**.
+* **Setup** — **Test searches** and **Settings**.
+
+Every page opens with a one-line explanation and a **Help** link to the matching section of **Documentation**, which also has a quick start, two step-by-step tutorials (Lake vs Lakehouse, sizing an engine) and a glossary.
+
+### Typical Workflow (Workbench)
 1. Open **Test searches** and add the searches you want to measure. Each is tagged Lakehouse or Federated, the list filters by kind, and the editor's **Dataset** list offers your workspace's datasets grouped by where they live.
-2. On the workbench, choose a test type: **Lakehouse engine sizes** or **Federated search**.
+2. On the **Workbench**, choose a test type: **Lakehouse engine sizes** or **Federated search**.
 3. On each search, pick the **Dataset** to test. For a federated test, choose one under a "Federated" group.
 4. Pick a time window, or press **All windows**, and press **Time**.
 5. Read the timings on the workbench, and press **View** on any run to see the rows it returned. Then open **Analysis** to see whether differences are real and **Compare** for every window side by side.
@@ -128,11 +139,11 @@ If the same events are already on both sides, skip to step 4. Otherwise, copy th
    * **Session name**: defaults to `Lake vs Lakehouse` plus the local time as `%Y%m%d%H%M`, for example `Lake vs Lakehouse 202612151430`.
    * **Time range**: the last hour, 4 hours, 24 hours or 7 days (each ending at the last complete hour), a custom UTC range, or **Copied range** when a copy between the two datasets exists.
    * **Lake (federated) dataset** and **Lakehouse dataset**. The Lakehouse side runs on the engine its dataset is stored on, and the page shows which.
-   * **Query**: typed once, without the dataset term or a time range. It runs as `dataset="…" | your query` on each side.
-5. Press **Run**, and confirm. Each side gets one warm-up and 10 timed runs, and each repetition alternates which side goes first.
-6. Read the results card: speedup, how much faster or slower in seconds, the p-value and effect size, whether both sides returned the same events, and the Lake side's billable CPU. **Copy as Markdown** or **Copy as CSV** to share it.
+   * **Query**: typed once, without the dataset term or a time range, or start from a template (Count events, Events over time, Top values, Filter and count, Raw events). It runs as `dataset="…" | your query` on each side.
+5. Press **Run**, and confirm. Each side gets one warm-up and 10 timed runs, and each repetition alternates which side goes first. A progress bar shows how far it has got.
+6. Read the verdict: a headline such as *Lakehouse 5.8× faster*, *No clear difference* or *Not conclusive yet*, one plain-language sentence, and a chart with a dot per run. Below it, the table: speedup, how much faster or slower in seconds, the p-value and effect size, whether both sides returned the same events, and the Lake side's billable CPU. **Copy as Markdown** or **Copy as CSV** to share it.
 
-The runs also land in **Sessions**, **Compare tiers** and **Analysis**. To compare engine sizes, resize the engine on the workbench (Nano to XXLarge), or have Cribl support set a larger size, and run the comparison again.
+The runs also land in **Sessions**, **Compare sizes** and **Analysis**. To compare engine sizes, resize the engine on the workbench (Nano to XXLarge), or have Cribl support set a larger size, and run the comparison again.
 
 ## Permissions
 
@@ -166,7 +177,7 @@ None. The app talks only to the Cribl Search API of the workspace it is installe
 ## Data And Storage
 
 * Search results are not stored: **View** fetches them from the server when asked, and they are available only as long as the server keeps the job's results.
-* The app keeps four records in its app-scoped KV store: `settings` (configuration), `searches` (the test-search library), `runs` (run history and named sessions) and `lakeCopies` (the last 20 Lake-to-Lakehouse copies and their progress).
+* The app keeps five records in its app-scoped KV store: `settings` (configuration), `searches` (the test-search library), `runs` (run history and named sessions), `lakeCopies` (the last 20 Lake-to-Lakehouse copies and their progress) and `ui` (whether you have seen the tour).
 * Copied data lives in the Lakehouse dataset you chose, under that dataset's retention. Removing a copy record in the app does not delete the dataset, its data or its engine.
 * Data is shared by everyone who uses the app in the workspace.
 * Run history is capped at the most recent 2,000 runs.

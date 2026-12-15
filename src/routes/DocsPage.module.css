@@ -58,3 +58,9 @@
 .footer code { background: var(--cds-color-bg-muted); padding: 1px 5px; border-radius: var(--cds-radius-sm); }
 
 .block h3 { font-size: 14px; margin: 18px 0 6px; }
+
+button.back { background: none; border: 0; padding: 0; cursor: pointer; }
+.inlineButton {
+  background: none; border: 0; padding: 0; cursor: pointer; font: inherit;
+  color: var(--cds-color-accent); font-weight: 600; text-decoration: underline;
+}

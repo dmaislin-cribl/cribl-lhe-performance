@@ -36,6 +36,7 @@ import {
 import { sessionCoverage, sessionResults } from '../api/sessionResults';
 import { formatSec } from '../api/stats';
 import { MEASURE_TARGETS, describeTier, labelTier } from '../api/tiers';
+import PageHeader from '../components/PageHeader';
 import StatusBanner from '../components/StatusBanner';
 import s from './SessionsPage.module.css';
 
@@ -83,7 +84,7 @@ export default function SessionsPage() {
    * notes editor) because reading the numbers and editing the label are different
    * jobs, and opening one should not close the other.
    */
-  const [resultsId, setResultsId] = useState('');
+  const [resultsId, setResultsId] = useState(() => new URLSearchParams(window.location.search).get('session') ?? '');
   const [openId, setOpenId] = useState('');
   const [nameDraft, setNameDraft] = useState('');
   const [error, setError] = useState('');
@@ -183,21 +184,20 @@ export default function SessionsPage() {
 
   return (
     <div className={s.page}>
-      <div className={s.head}>
-        <div>
-          <h1>Run sessions</h1>
-          <p className={s.intro}>
-            One session is one press of a run button: the selected searches × the chosen windows ×
-            (one warm-up plus the timed repetitions), all on one engine size. Naming them is what
-            makes a result citable — <b>“before index tuning”</b> against <b>“after”</b> rather than
-            two timestamps. A session can be renamed long after it finished; a benchmark usually
-            earns its name in hindsight.
-          </p>
-        </div>
-        <Link className={s.back} to="/">
-          Back to the workbench
-        </Link>
-      </div>
+      <PageHeader
+        title="Sessions"
+        eyebrow="Results"
+        help="sessions"
+        actions={
+          <Link className={s.back} to="/workbench">
+            Back to the workbench
+          </Link>
+        }
+      >
+        A session is one press of a run button: the searches × windows × repetitions on one engine size.
+        Give it a name that says what changed — <b>“before index tuning”</b> against <b>“after”</b> — so the
+        result can be cited. You can rename a session at any time.
+      </PageHeader>
 
       {message && <StatusBanner kind="info">{message}</StatusBanner>}
       {error && <StatusBanner kind="error">{error}</StatusBanner>}
@@ -210,7 +210,7 @@ export default function SessionsPage() {
             its runs attached. Runs recorded before sessions existed stay in the log and are
             reachable from the run table — they simply have no session to belong to.
           </p>
-          <Link className={s.cta} to="/">
+          <Link className={s.cta} to="/workbench">
             Go to the workbench
           </Link>
         </div>

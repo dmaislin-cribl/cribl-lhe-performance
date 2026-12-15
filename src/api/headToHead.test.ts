@@ -19,6 +19,8 @@ import {
   searchOnDataset,
   sideSearch,
   summarizeRuns,
+  plainVerdict,
+  QUERY_TEMPLATES,
   validatePlan,
   type H2HPlan,
 } from './headToHead';
@@ -255,5 +257,58 @@ describe('time range', () => {
   it('names a session with a %Y%m%d%H%M suffix in local time', () => {
     const local = new Date(2026, 0, 5, 9, 7).getTime();
     expect(defaultSessionName(local)).toBe(`${SESSION_NOTE} 202601050907`);
+  });
+});
+
+describe('plainVerdict and tone', () => {
+  const lakeRuns = Array.from({ length: 10 }, (_, index) => run({ engine: 'federated', totalMs: 6000 + index * 10 }));
+  const lheRuns = Array.from({ length: 10 }, (_, index) => run({ engine: 'medium', totalMs: 1000 + index * 10 }));
+
+  it('names the faster side in plain time when the test calls it', () => {
+    const [result] = summarizeRuns([...lakeRuns, ...lheRuns]);
+    expect(result.tone).toBe('lakehouse');
+    const text = plainVerdict(result);
+    expect(text).toMatch(/6\.04 s on Lake and 1\.04 s on Lakehouse/);
+    expect(text).toMatch(/Lakehouse was 5\.\d× faster/);
+    expect(text).toMatch(/statistically significant/);
+  });
+
+  it('keeps the run times in run order for the chart', () => {
+    const [result] = summarizeRuns([...lakeRuns, ...lheRuns].reverse());
+    expect(result.lakeTimesMs).toHaveLength(10);
+    expect(result.lakehouseTimesMs[0]).toBe(1000);
+  });
+
+  it('says noise when the sides overlap', () => {
+    const lake = Array.from({ length: 10 }, (_, index) => run({ engine: 'federated', totalMs: 1000 + (index % 2) * 50 }));
+    const lhe = Array.from({ length: 10 }, (_, index) => run({ engine: 'medium', totalMs: 1000 + ((index + 1) % 2) * 50 }));
+    const [result] = summarizeRuns([...lake, ...lhe]);
+    expect(result.tone).toBe('even');
+    expect(plainVerdict(result)).toMatch(/within run-to-run noise/);
+  });
+
+  it('warns instead of comparing when the events differ', () => {
+    const [result] = summarizeRuns([...lakeRuns, ...lheRuns.map((entry) => ({ ...entry, totalEventCount: 499 }))]);
+    expect(result.tone).toBe('caution');
+    expect(plainVerdict(result)).toMatch(/not reading the same data/);
+  });
+
+  it('is cautious with too few runs', () => {
+    const [result] = summarizeRuns([...lakeRuns.slice(0, 2), ...lheRuns.slice(0, 2)]);
+    expect(result.tone).toBe('caution');
+    expect(plainVerdict(result)).toMatch(/too few runs/);
+  });
+});
+
+describe('QUERY_TEMPLATES', () => {
+  it('are runnable pipelines with no dataset term or time bounds', () => {
+    expect(QUERY_TEMPLATES.length).toBeGreaterThanOrEqual(4);
+    for (const template of QUERY_TEMPLATES) {
+      expect(template.query).not.toMatch(/dataset\s*=/);
+      expect(template.query).not.toMatch(/earliest|latest/);
+      expect(template.query).not.toMatch(/\(\?i\)/);
+      expect(sideSearch('lake', 'lake_logs', template.query).text).toContain('dataset="lake_logs"');
+    }
+    expect(new Set(QUERY_TEMPLATES.map((template) => template.id)).size).toBe(QUERY_TEMPLATES.length);
   });
 });

@@ -48,6 +48,7 @@ import {
   type SavedSearch,
   type SearchLibrary,
 } from '../api/searches';
+import PageHeader from '../components/PageHeader';
 import StatusBanner from '../components/StatusBanner';
 import s from './SearchesPage.module.css';
 
@@ -277,8 +278,9 @@ export default function SearchesPage() {
   if (!library) {
     return (
       <div className={s.page}>
-        <h1>Test searches</h1>
-        <p className={s.intro}>Loading the library…</p>
+        <PageHeader title="Test searches" eyebrow="Setup" help="start">
+          Loading the library…
+        </PageHeader>
       </div>
     );
   }
@@ -290,20 +292,20 @@ export default function SearchesPage() {
 
   return (
     <div className={s.page}>
-      <div className={s.head}>
-        <div>
-          <h1>Test searches</h1>
-          <p className={s.intro}>
-            Each saved search is one complete test case — the whole KQL, <code>dataset=</code> term
-            included, with no time bounds. The lab supplies earliest/latest per window. Editing or
-            deleting a case never alters runs already recorded: the run log stores the exact query
-            text each measurement used, keyed by content hash.
-          </p>
-        </div>
-        <Link className={s.back} to="/">
-          Back to the workbench
-        </Link>
-      </div>
+      <PageHeader
+        title="Test searches"
+        eyebrow="Setup"
+        help="start"
+        actions={
+          <Link className={s.back} to="/workbench">
+            Back to the workbench
+          </Link>
+        }
+      >
+        Each saved search is one test case: the whole KQL, <code>dataset=</code> included, with no time
+        bounds — the workbench supplies those per window. Tick up to {MAX_SELECTED} to run. Editing or
+        deleting a search never changes runs already recorded.
+      </PageHeader>
 
       {message && <StatusBanner kind="info">{message}</StatusBanner>}
       {error && <StatusBanner kind="error">{error}</StatusBanner>}

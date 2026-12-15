@@ -130,7 +130,14 @@ export interface WindowResult {
   /** Whether both sides returned the same events: null when either is unknown. */
   countsMatch: boolean | null;
   verdict: string;
+  /** How the verdict reads at a glance: a called winner, no difference, or a reason not to trust it. */
+  tone: VerdictTone;
+  /** Successful timed run times, ms, in run order — for the strip chart. */
+  lakeTimesMs: number[];
+  lakehouseTimesMs: number[];
 }
+
+export type VerdictTone = 'lakehouse' | 'lake' | 'even' | 'caution';
 
 function sideOf(run: RunRecord): Side {
   return isFederated(run.engine) ? 'lake' : 'lakehouse';
@@ -170,7 +177,66 @@ export function formatRatio(ratio: number | null): string {
   return ratio >= 10 ? `${Math.round(ratio)}×` : `${ratio.toFixed(1)}×`;
 }
 
-function verdictFor(result: Omit<WindowResult, 'verdict'>): string {
+function toneFor(result: Omit<WindowResult, 'verdict' | 'tone'>): VerdictTone {
+  const { lake, lakehouse, speedup, p, effect } = result;
+  if (!lake.n || !lakehouse.n || result.countsMatch === false || p === null || speedup === null) return 'caution';
+  if (p >= ALPHA || effect === 'negligible') return 'even';
+  return speedup >= 1 ? 'lakehouse' : 'lake';
+}
+
+/**
+ * The result in one sentence a customer can read: who was faster, by how much
+ * in plain time, and how sure the test is. Built only from the summary, so the
+ * sentence and the table can never disagree.
+ */
+export function plainVerdict(result: WindowResult): string {
+  const { lake, lakehouse, speedup, p } = result;
+  if (!lake.n || !lakehouse.n) {
+    return 'At least one side has no successful timed runs yet, so there is nothing to compare.';
+  }
+  if (result.countsMatch === false) {
+    return `The two sides returned different numbers of events (${lake.events?.toLocaleString('en-US')} vs ${lakehouse.events?.toLocaleString('en-US')}), so they are not reading the same data. Copy the range again or pick the copied range before comparing times.`;
+  }
+  const typical = `A typical search took ${fmtSec(lake.medianMs)} on Lake and ${fmtSec(lakehouse.medianMs)} on Lakehouse`;
+  if (p === null || speedup === null) {
+    return `${typical}. There are too few runs on each side to say whether the difference is real.`;
+  }
+  const sure = p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(3)}`;
+  if (result.tone === 'even') {
+    return `${typical}. The difference is within run-to-run noise (${sure}), so neither side is clearly faster.`;
+  }
+  const faster = speedup >= 1 ? 'Lakehouse' : 'Lake';
+  const ratio = formatRatio(speedup >= 1 ? speedup : 1 / speedup);
+  return `${typical}: ${faster} was ${ratio} faster, and the difference is statistically significant (${sure}, ${result.effect} effect).`;
+}
+
+function fmtSec(ms: number | null): string {
+  if (ms === null) return '—';
+  return ms < 10_000 ? `${(ms / 1000).toFixed(2)} s` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+/** Starting points for the query box, each checked against Cribl Search KQL. */
+export interface QueryTemplate {
+  id: string;
+  label: string;
+  query: string;
+  hint: string;
+}
+
+export const QUERY_TEMPLATES: QueryTemplate[] = [
+  { id: 'count', label: 'Count events', query: 'summarize events = count()', hint: 'Reads every event once — the baseline scan cost.' },
+  { id: 'timechart', label: 'Events over time', query: 'timestats span=1h events = count()', hint: 'A dashboard-style histogram.' },
+  {
+    id: 'top',
+    label: 'Top values',
+    query: 'summarize events = count() by host | sort by events desc | limit 10',
+    hint: 'Group by a field — change host to a field your data has.',
+  },
+  { id: 'filter', label: 'Filter and count', query: 'where _raw has "error" | summarize events = count()', hint: 'A term search over the raw text.' },
+  { id: 'raw', label: 'Raw events', query: 'limit 1000', hint: 'Returns events, as an investigation would.' },
+];
+
+function verdictFor(result: Omit<WindowResult, 'verdict' | 'tone'>): string {
   const { lake, lakehouse, speedup, p, effect } = result;
   if (!lake.n || !lakehouse.n) return 'Not enough successful runs to compare.';
   if (result.countsMatch === false) return 'Not comparable: the two sides returned different events.';
@@ -205,7 +271,7 @@ export function summarizeRuns(runs: RunRecord[], labels: Record<string, string> 
     const lakehouseTimes = times(lakehouseRuns);
     const test = mannWhitney(lakeTimes, lakehouseTimes);
     const delta = cliffsDelta(lakeTimes, lakehouseTimes);
-    const partial: Omit<WindowResult, 'verdict'> = {
+    const partial: Omit<WindowResult, 'verdict' | 'tone'> = {
       windowId,
       label: labels[windowId] ?? (windowId === COPIED_WINDOW_ID ? 'Copied range' : windowId),
       lake,
@@ -217,8 +283,10 @@ export function summarizeRuns(runs: RunRecord[], labels: Record<string, string> 
       delta,
       effect: interpretDelta(delta),
       countsMatch: lake.events !== null && lakehouse.events !== null ? lake.events === lakehouse.events : null,
+      lakeTimesMs: [...lakeTimes].reverse(),
+      lakehouseTimesMs: [...lakehouseTimes].reverse(),
     };
-    return { ...partial, verdict: verdictFor(partial) };
+    return { ...partial, verdict: verdictFor(partial), tone: toneFor(partial) };
   });
 }
 

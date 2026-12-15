@@ -78,3 +78,43 @@
 .results th { text-align: left; color: var(--cds-color-fg-muted); font-size: 11px; text-transform: uppercase; border-bottom: 1px solid var(--cds-color-border); padding: 6px; white-space: nowrap; }
 .results td { border-bottom: 1px solid var(--cds-color-border-subtle); padding: 8px 6px; vertical-align: top; }
 .results td small { margin-top: 2px; }
+
+/* Numbered steps: the form reads top to bottom in the order it is filled in. */
+.card h2.step { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 18px 0 2px; }
+.card h2.step:first-child { margin-top: 0; }
+.stepNo {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-weight: 700;
+  background: var(--cds-color-primary); color: #fff; flex: none;
+}
+
+.templates { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 0; font-size: 12px; }
+.chip, .chipOn {
+  border: 1px solid var(--cds-color-border); border-radius: 999px; padding: 3px 10px;
+  font-size: 12px; background: var(--cds-color-bg); color: var(--cds-color-fg); cursor: pointer;
+}
+.chip:hover:not(:disabled) { border-color: var(--cds-color-accent); }
+.chipOn { border-color: var(--cds-color-accent); background: var(--cds-color-bg-muted); font-weight: 600; }
+
+.progressBlock { margin-top: 12px; }
+
+.emptyCard {
+  display: flex; flex-direction: column; gap: 4px; padding: 18px;
+  border: 1px dashed var(--cds-color-border); border-radius: 6px; color: var(--cds-color-fg-muted); font-size: 13px;
+}
+.emptyCard b { color: var(--cds-color-fg); }
+
+.inline { font-size: 12px; font-weight: 600; color: var(--cds-color-fg-muted); }
+
+.verdict {
+  border: 1px solid var(--cds-color-border); border-left-width: 4px; border-radius: 6px;
+  padding: 12px 14px; margin: 12px 0;
+}
+.verdict p { margin: 6px 0 8px; font-size: 13px; line-height: 1.6; }
+.verdictHead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.verdictBig { font-size: 18px; font-weight: 700; }
+.tone_lakehouse { border-left-color: var(--cds-color-success, #2e7d32); }
+.tone_lakehouse .verdictBig { color: var(--cds-color-success, #2e7d32); }
+.tone_lake { border-left-color: var(--cds-color-accent); }
+.tone_even { border-left-color: var(--cds-color-border); }
+.tone_caution { border-left-color: var(--cds-color-warning, #b26b00); }

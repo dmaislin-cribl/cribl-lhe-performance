@@ -1,0 +1,25 @@
+.layer { position: fixed; inset: 0; z-index: 100; pointer-events: none; }
+.dim { position: fixed; inset: 0; background: rgba(15, 18, 40, 0.55); pointer-events: auto; }
+.spot {
+  position: fixed; border-radius: 8px; box-shadow: 0 0 0 9999px rgba(15, 18, 40, 0.55), 0 0 0 3px var(--cds-brand-teal);
+  transition: top 0.2s, left 0.2s, width 0.2s, height 0.2s; pointer-events: none;
+}
+.pop {
+  position: fixed; width: 360px; max-width: calc(100vw - 24px); pointer-events: auto;
+  background: var(--cds-color-bg); color: var(--cds-color-fg); border-radius: 10px; padding: 18px 18px 14px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3); outline: none;
+}
+.count { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--cds-brand-teal-dark); }
+.pop h2 { font-size: 17px; margin: 6px 0 8px; }
+.pop p { margin: 0; color: var(--cds-color-fg-muted); font-size: 13px; line-height: 1.55; }
+.dots { display: flex; gap: 5px; margin: 14px 0 12px; }
+.dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--cds-color-border); }
+.dots .dotOn { background: var(--cds-brand-teal-dark); width: 16px; border-radius: 3px; }
+.actions { display: flex; gap: 8px; align-items: center; }
+.grow { flex: 1; }
+.actions button {
+  border: 1px solid var(--cds-color-border); border-radius: 4px; padding: 6px 12px; font-weight: 600;
+  background: var(--cds-color-bg); color: var(--cds-color-fg); cursor: pointer;
+}
+.actions .next { background: var(--cds-color-primary); border-color: var(--cds-color-primary); color: #fff; }
+.actions .skip { border: none; padding-left: 0; color: var(--cds-color-fg-muted); font-weight: 400; }
